@@ -1,0 +1,118 @@
+/* Browser client for the centralized Aura Tab settings backend. */
+(() => {
+  const extension = typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime?.sendMessage && chrome.storage?.local;
+  const listeners = new Set();
+  let latestSnapshot = null;
+
+  let localQueue = Promise.resolve();
+  let clientQueue = Promise.resolve();
+  const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+  const forbiddenKeys = ['__proto__', 'prototype', 'constructor'];
+  function clone(value) { return structuredClone(value); }
+  function makeError(code, message) { const failure = new Error(message || 'Settings operation failed'); failure.code = code || 'STORAGE_ERROR'; return failure; }
+  function isRecord(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+
+  function publish(snapshot) {
+    if (!isRecord(snapshot)) return;
+    const revision = Number.isSafeInteger(snapshot._auraRevision) ? snapshot._auraRevision : 0;
+    const lastRevision = latestSnapshot?._auraRevision ?? -1;
+    if (revision < lastRevision || (revision === lastRevision && latestSnapshot)) return;
+    latestSnapshot = clone(snapshot);
+    for (const listener of [...listeners]) { try { listener(clone(latestSnapshot)); } catch (error) { console.error('AuraStorage subscriber failed', error); } }
+  }
+  function withLocalLock(fn) {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) return navigator.locks.request('aura_tab_state_v3', fn);
+    const task = localQueue.then(fn); localQueue = task.catch(() => {}); return task;
+  }
+  function readLocal() {
+    let stored;
+    try { const raw = localStorage.getItem(STORAGE_KEY); stored = raw ? JSON.parse(raw) : null; }
+    catch (error) { throw makeError('STORAGE_ERROR', error.message); }
+    const source = isRecord(stored) ? stored : {};
+    return { ...clone(DEFAULT_STATE), ...source, _auraRevision: Number.isSafeInteger(source._auraRevision) && source._auraRevision >= 0 ? source._auraRevision : 0 };
+  }
+  function commitLocal(snapshot) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot)); }
+    catch (error) { throw makeError('STORAGE_ERROR', error.message); }
+    publish(snapshot); return clone(snapshot);
+  }
+  function request(action, payload = {}) {
+    return new Promise((resolve, reject) => {
+      try {
+        chrome.runtime.sendMessage({ type: 'aura-settings', action, ...payload }, (response) => {
+          const lastError = chrome.runtime.lastError;
+          if (lastError) return reject(makeError('STORAGE_ERROR', lastError.message));
+          if (!response || response.ok !== true) return reject(makeError(response?.error?.code, response?.error?.message));
+          publish(response.snapshot); resolve(clone(latestSnapshot || response.snapshot));
+        });
+      } catch (error) { reject(makeError('STORAGE_ERROR', error.message)); }
+    });
+  }
+  function validatePatch(patch) {
+    if (!isRecord(patch)) throw makeError('INVALID_ARGUMENT', 'Patch must be an object');
+    for (const key of Object.keys(patch)) {
+      if (forbiddenKeys.includes(key) || key === 'links' || key === '_auraRevision' || !own(DEFAULT_STATE, key)) throw makeError('INVALID_PATCH', `Patch field is not allowed: ${key}`);
+      const type = typeof DEFAULT_STATE[key];
+      if (typeof patch[key] !== type || (type === 'number' && !Number.isFinite(patch[key]))) throw makeError('INVALID_PATCH', `Invalid value for ${key}`);
+    }
+  }
+  function validateLink(link) {
+    if (!isRecord(link) || typeof link.id !== 'string' || !link.id || Object.keys(link).some((key) => forbiddenKeys.includes(key))) throw makeError('INVALID_ARGUMENT', 'Invalid link');
+  }
+  function deepEqual(a, b) {
+    if (Object.is(a, b)) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const ak = Object.keys(a).sort(); const bk = Object.keys(b).sort();
+    return ak.length === bk.length && ak.every((key, i) => key === bk[i] && deepEqual(a[key], b[key]));
+  }
+  function applyLinkOperation(state, operation) {
+    if (!isRecord(operation)) throw makeError('INVALID_ARGUMENT', 'Invalid link operation');
+    const links = Array.isArray(state.links) ? clone(state.links) : clone(DEFAULT_STATE.links);
+    const index = links.findIndex((item) => item && item.id === operation.id);
+    if (operation.type === 'add') {
+      validateLink(operation.link); if (links.some((item) => item && item.id === operation.link.id)) throw makeError('LINK_CONFLICT', 'Link ID already exists'); links.push(clone(operation.link));
+    } else if (operation.type === 'edit' || operation.type === 'delete') {
+      if (typeof operation.id !== 'string' || !operation.id) throw makeError('INVALID_ARGUMENT', 'Invalid link ID');
+      if (index < 0) throw makeError('LINK_MISSING', 'Link does not exist');
+      validateLink(operation.expected);
+      if (operation.expected.id !== operation.id || !deepEqual(links[index], operation.expected)) throw makeError('LINK_CONFLICT', 'Link changed since it was read');
+      if (operation.type === 'delete') links.splice(index, 1);
+      else { validateLink(operation.link); if (operation.link.id !== operation.id) throw makeError('INVALID_ARGUMENT', 'Link ID cannot change'); links[index] = clone(operation.link); }
+    } else if (operation.type === 'pin') {
+      if (typeof operation.id !== 'string' || !operation.id || typeof operation.pinned !== 'boolean') throw makeError('INVALID_ARGUMENT', 'Invalid pin operation');
+      if (index < 0) throw makeError('LINK_MISSING', 'Link does not exist'); links[index] = { ...links[index], pinned: operation.pinned };
+    } else throw makeError('INVALID_ARGUMENT', 'Unknown link operation');
+    return { ...state, links };
+  }
+  async function localMutate(action, payload = {}) {
+    return withLocalLock(() => {
+      const current = readLocal(); let next = current;
+      if (action === 'update') { validatePatch(payload.patch); next = { ...current, ...clone(payload.patch) }; }
+      else if (action === 'editLink') next = applyLinkOperation(current, payload.operation);
+      next._auraRevision = current._auraRevision + 1; return commitLocal(next);
+    });
+  }
+  function perform(action, payload) { return extension ? request(action, payload) : localMutate(action, payload); }
+  function serializedClient(action, payload) { const task = clientQueue.then(() => perform(action, payload)); clientQueue = task.catch(() => {}); return task; }
+
+  if (extension) {
+    chrome.runtime.onMessage.addListener((message) => { if (message?.type === 'aura-settings' && message.event === 'committed') publish(message.snapshot); return false; });
+  } else if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => { if (event.key === STORAGE_KEY && event.newValue) { try { publish(JSON.parse(event.newValue)); } catch { /* Ignore malformed external data. */ } } });
+  }
+
+  const AuraStorage = {
+    async load() {
+      const snapshot = extension ? await request('load') : readLocal();
+      publish(snapshot);
+      return clone(latestSnapshot || snapshot);
+    },
+    update(patch) {
+      try { validatePatch(patch); } catch (error) { return Promise.reject(error); }
+      return serializedClient('update', { patch: clone(patch) });
+    },
+    editLink(operation) { return serializedClient('editLink', { operation: clone(operation) }); },
+    subscribe(listener) { if (typeof listener !== 'function') throw new TypeError('Listener must be a function'); listeners.add(listener); return () => listeners.delete(listener); },
+  };
+  globalThis.AuraStorage = AuraStorage;
+})();
