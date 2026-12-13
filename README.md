@@ -21,7 +21,7 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 2. 在 Chrome 地址栏打开 `chrome://extensions`。
 3. 开启右上角的“开发者模式”。
 4. 选择“加载已解压的扩展程序”，并选中项目目录，也就是包含 `manifest.json` 的目录。
-5. 打开新标签页即可使用 Aura Tab。
+5. 打开新标签页即可使用 Aura Tab。首次加载图标和配置可能会花费一段事件。
 
 ## 设置与数据
 
