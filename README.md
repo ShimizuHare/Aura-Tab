@@ -86,4 +86,31 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 
 后端开发：Gemini 4 Hydrogen，ChatGPT 6.1 Sol，ChatGPT 6.3 Astra
 
-项目发起&初期构建：Sakuraba_Haruhi
+项目发起&初期构建：[Sakuraba_Haruhi](https://github.com/SakurabaHaruhi-AmenomiyaHotaru)
+
+---
+## 项目小故事 By [Sakuraba_Haruhi](https://github.com/SakurabaHaruhi-AmenomiyaHotaru)
+
+
+这个充满 love 的 project 源自于悠日的一时兴起\~
+
+因为清水抱怨新版 Chrome 的默认新标签页不是很好看的缘故...于是悠日处于对清水的 love...就试着拷打 Hydroger 酱整了这么个东西出来（。ノω\。）
+
+开发过程...悠日这边意外的很顺利（因为 Hydrogen 酱的速度真的很快的说，以及自己完全没有进行 code review）...倒是把东西交给清水那边之后让 GPT酱 debug了很长时间～毕竟 Hydrogen 酱做的东西易燃易爆，甚至 ta 的版本里面的日历事件是写死的，有效期只能管一年～
+
+project 里面的很多元素来自 ChromeOS！它的 UI 真的非常好看！非常推荐大家去尝试\~
+
+![案发现场1](https:/cdn.postimage.me/2026/12/13/Screenshot_20261214-0034102.md.jpg) 
+
+![案发现场2](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-003351.md.png) 
+
+
+![一拍即合](https:/cdn.postimage.me/2026/12/13/Screenshot_20261214-003338.md.png)
+
+## 后续 update
+
+悠日忘记测试触屏设备的兼容性了！在清水把 project 丢给 GPT 酱之后才发现...不知道 GPT酱有没有做这个的 debug..
+
+在12/19 check 之后如果发现触屏设备兼容性问题，会进行一次相关的 update...
+
+另外...悠日似乎忘记了做 about 和 license 页面（小声）...这些也会在12/19补齐\~
