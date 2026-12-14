@@ -2,7 +2,8 @@
 
 Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material Design 3 Expressive 风格呈现搜索、快捷链接、壁纸、日历和媒体信息栏，并提供多语言界面与可调整的外观设置。
 
-![](https://cdn.postimage.me/2026/12/13/-2026-12-13-193849.png)
+![Fuck The Chrome Original New Tab](https://cdn.postimage.me/2026/12/13/-2026-12-13-193849.png)
+
 ## 功能一览
 
 - 在 Google 与 Bing 之间切换搜索引擎，并可选择启用搜索建议。搜索建议依赖搜索服务的非正式补全接口，服务端变化可能导致功能暂时不可用。
@@ -21,7 +22,7 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 2. 在 Chrome 地址栏打开 `chrome://extensions`。
 3. 开启右上角的“开发者模式”。
 4. 选择“加载已解压的扩展程序”，并选中项目目录，也就是包含 `manifest.json` 的目录。
-5. 打开新标签页即可使用 Aura Tab。首次加载图标和配置可能会花费一段事件。
+5. 打开新标签页即可使用 Aura Tab。**首次加载图标和配置可能会花费一段事件**。
 
 ## 设置与数据
 
@@ -89,8 +90,7 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 项目发起&初期构建：[Sakuraba_Haruhi](https://github.com/SakurabaHaruhi-AmenomiyaHotaru)
 
 ---
-## 项目小故事 By [Sakuraba_Haruhi](https://github.com/SakurabaHaruhi-AmenomiyaHotaru)
-
+## 项目小故事 By Sakuraba_Haruhi
 
 这个充满 love 的 project 源自于悠日的一时兴起\~
 
@@ -102,14 +102,13 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 
 project 里面的很多元素来自 ChromeOS！它的 UI 真的非常好看！非常推荐大家去尝试\~
 
-![案发现场1](https:/cdn.postimage.me/2026/12/13/Screenshot_20261214-0034102.md.jpg) 
+![案发现场1](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-0034102.md.jpg) 
 
 
 ![案发现场2](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-003351.md.png) 
 
-s
 
-![一拍即合](https:/cdn.postimage.me/2026/12/13/Screenshot_20261214-003338.md.png)
+![一拍即合](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-003338.md.png)
 
 ## 后续 update
 
