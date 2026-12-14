@@ -44,7 +44,15 @@
     onSaved: () => $('settingsSaveNotice')?.remove(),
   });
   let draftIconType = 'material';
-  let draftIconValue = 'public';
+  let pendingIconReader = null;
+  // Keep each tab's selection independent, including the Lawnicon name and paths as a pair.
+  let draftLawnicon = null;
+  let draftMaterialIcon = 'public';
+  let lawniconsData = null;
+  let lawniconsPromise = null;
+  let lawniconFiltered = [];
+  let lawniconRendered = 0;
+
   let draftIconColor = 'primary';
 
   const $ = (id) => document.getElementById(id);
@@ -68,6 +76,7 @@
 
   // Launcher & Dock
   const launcherToggleBtn = $('launcherToggleBtn');
+  const launcherSheet = $('launcherSheet');
   const launcherScrim = $('launcherScrim');
   const launcherFilterInput = $('launcherFilterInput');
   const launcherFilterClear = $('launcherFilterClear');
@@ -162,13 +171,21 @@
   const linkPinnedSwitch = $('linkPinnedSwitch');
   const dialogIconPreview = $('dialogIconPreview');
   const iconTypeTabs = document.querySelectorAll('#linkDialog .icon-type-tab');
+  const iconColorPicker = $('iconColorPicker');
   const panelMaterial = $('panelMaterial');
+  const panelLawnicon = $('panelLawnicon');
   const panelImage = $('panelImage');
   const panelFavicon = $('panelFavicon');
   const materialIconGrid = $('materialIconGrid');
+  const lawniconSearchInput = $('lawniconSearchInput');
+  const lawniconGrid = $('lawniconGrid');
+  const lawniconCount = $('lawniconCount');
+  const lawniconHint = $('lawniconHint');
+  const dialogSaveBtn = $('dialogSaveBtn');
   const colorDots = document.querySelectorAll('.color-dot');
   const linkIconUrlInput = $('linkIconUrlInput');
   const linkIconFileInput = $('linkIconFileInput');
+  const iconReadError = $('iconReadError');
   const dialogCancelBtn = $('dialogCancelBtn');
 
   function reportSettingsError(error, operation = null, currentLink = null) {
@@ -340,6 +357,42 @@
     }
   }
 
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const STROKE_CAPS = ['butt', 'round', 'square'];
+  const STROKE_JOINS = ['miter', 'round', 'bevel'];
+
+  function buildLawniconSvg(entry, className = 'lawnicon-svg') {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    const vb = entry.v || 192;
+    svg.setAttribute('viewBox', `0 0 ${vb} ${vb}`);
+    svg.setAttribute('aria-hidden', 'true');
+    if (className) svg.setAttribute('class', className);
+
+    for (const p of (entry.p || [])) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', p.d);
+      path.setAttribute('fill', p.f ? 'currentColor' : 'none');
+      if (p.e) path.setAttribute('fill-rule', 'evenodd');
+      if (p.w === 0) {
+        path.setAttribute('stroke', 'none');
+      } else {
+        path.setAttribute('stroke', 'currentColor');
+        path.setAttribute('stroke-width', String(p.w ?? 12));
+        path.setAttribute('stroke-linecap', STROKE_CAPS[p.c ?? 1] || 'round');
+        path.setAttribute('stroke-linejoin', STROKE_JOINS[p.j ?? 1] || 'round');
+      }
+      svg.appendChild(path);
+    }
+    return svg;
+  }
+
+  function hasLawnicon(icon) {
+    const paths = icon?.lawniconDef?.p;
+    return typeof icon?.iconValue === 'string' && icon.iconValue.trim() !== '' &&
+      Array.isArray(paths) && paths.length > 0 &&
+      paths.every(path => typeof path?.d === 'string' && path.d.trim() !== '');
+  }
+
   function buildLinkIconContent(link, imgClass, monogramClass) {
     const palette = ICON_COLORS[link.iconColor] || ICON_COLORS.primary;
     const style = `--item-bg: ${palette.bg}; --item-fg: ${palette.fg};`;
@@ -348,6 +401,14 @@
       const icon = document.createElement('md-icon');
       icon.textContent = link.iconValue || 'public';
       return { style, node: icon };
+    }
+
+    if (link.iconType === 'lawnicon') {
+      if (hasLawnicon(link)) return { style, node: buildLawniconSvg(link.lawniconDef, 'lawnicon-svg') };
+      // A missing selection (including old incomplete records) must stay local.
+      const placeholder = document.createElement('md-icon');
+      placeholder.textContent = 'image';
+      return { style, node: placeholder };
     }
 
     if (link.iconType === 'image' && link.iconValue) {
@@ -770,20 +831,65 @@
     });
   }
 
-  function toggleLauncher(force) {
+  function settingsVisible() {
+    return !settingsWindow.hidden && !settingsWindow.classList.contains('is-closing');
+  }
+
+  // Only open panels participate. Re-rank their root stacking contexts between
+  // the launcher scrim (25) and Dock (40), without reparenting focused controls.
+  const shelfRoot = $('infoShelfWrap');
+  const panelOrder = [];
+
+  function setPanelFront(panel, visible = true) {
+    if (visible && panelOrder.at(-1) === panel) return;
+    const index = panelOrder.indexOf(panel);
+    if (index >= 0) panelOrder.splice(index, 1);
+    if (visible) panelOrder.push(panel);
+    else panel.style.zIndex = '';
+    panelOrder.forEach((root, i) => { root.style.zIndex = String(30 + i); });
+  }
+
+  function focusFrontPanel(fallback) {
+    const front = panelOrder.at(-1);
+    const target = front === launcherSheet ? launcherFilterInput
+      : front === shelfRoot ? $('datePillBtn') : front || fallback;
+    target?.focus({ preventScroll: true });
+  }
+
+  function toggleLauncher(force, { restoreFocus = true, keepCalendar = false } = {}) {
+    if (force === undefined && launcherOpen && panelOrder.at(-1) !== launcherSheet) {
+      setPanelFront(launcherSheet);
+      launcherFilterInput.focus({ preventScroll: true });
+      return;
+    }
     launcherOpen = typeof force === 'boolean' ? force : !launcherOpen;
     bodyEl.classList.toggle('is-launcher-open', launcherOpen);
     launcherToggleBtn.setAttribute('aria-expanded', String(launcherOpen));
-    $('launcherSheet').setAttribute('aria-hidden', String(!launcherOpen));
+    launcherSheet.inert = !launcherOpen;
+    launcherSheet.setAttribute('aria-hidden', String(!launcherOpen));
 
+    AuraInfoShelf.closePopover({ keepCalendar });
+    setPanelFront(launcherSheet, launcherOpen);
     if (launcherOpen) {
-      AuraInfoShelf.closePopover();
       renderLauncher();
-      setTimeout(() => launcherFilterInput.focus(), 140);
+      launcherFilterInput.focus({ preventScroll: true });
     } else {
       closeContextMenu();
-      searchInput.focus();
+      if (restoreFocus) focusFrontPanel(searchInput);
     }
+  }
+
+  function activateSettings() {
+    if (!settingsVisible() || !linkDialogScrim.hidden) return;
+    // Keep the launcher and calendar visible for live settings previews.
+    AuraInfoShelf.closePopover({ keepCalendar: true });
+    setPanelFront(settingsWindow);
+  }
+
+  function activateLauncher() {
+    if (!launcherOpen || !linkDialogScrim.hidden) return;
+    AuraInfoShelf.closePopover({ keepCalendar: true });
+    setPanelFront(launcherSheet);
   }
 
   // Draggable & Resizable ChromeOS Settings Window with 3D Tilt & Parallax
@@ -1027,17 +1133,21 @@
   }
 
   function openSettingsWindow() {
-    toggleLauncher(false);
+    if (!settingsVisible()) toggleLauncher(false, { restoreFocus: false });
     clearTimeout(settingsCloseTimer);
     settingsWindow.classList.remove('is-closing');
-    syncSettingsUI(true);
+    if (settingsWindow.hidden) syncSettingsUI(true);
     settingsWindow.hidden = false;
+    activateSettings();
+    settingsWindow.focus({ preventScroll: true });
     requestAnimationFrame(() => window._updateSettingsScrollbar?.());
   }
 
   function closeSettingsWindow() {
     if (settingsWindow.hidden || settingsWindow.classList.contains('is-closing')) return;
     settingsWindow.classList.add('is-closing');
+    setPanelFront(settingsWindow, false);
+    focusFrontPanel(launcherToggleBtn);
     clearTimeout(settingsCloseTimer);
     settingsCloseTimer = setTimeout(() => {
       settingsWindow.hidden = true;
@@ -1065,18 +1175,105 @@
     contextTarget = null;
   }
 
+  const LAWNICON_BATCH = 120;
+
+  function showLawniconStatus(text) {
+    const status = document.createElement('div');
+    status.className = 'lawnicon-status';
+    status.textContent = text;
+    lawniconGrid.replaceChildren(status);
+  }
+
+  async function ensureLawniconsLoaded() {
+    if (lawniconsData) return lawniconsData;
+    if (!lawniconsPromise) {
+      lawniconCount.textContent = '';
+      showLawniconStatus(AuraI18n.t('lawniconLoading', '正在加载图标…'));
+
+      const url = typeof chrome !== 'undefined' && chrome.runtime?.getURL
+        ? chrome.runtime.getURL('assets/lawnicons.json')
+        : 'assets/lawnicons.json';
+      lawniconsPromise = fetch(url)
+        .then((r) => {
+          if (!r.ok) throw new Error('Lawnicons unavailable');
+          return r.json();
+        })
+        .then((data) => {
+          if (!Array.isArray(data) || !data.length) throw new Error('Empty Lawnicons library');
+          lawniconsData = data;
+          return lawniconsData;
+        })
+        .catch(() => null)
+        .finally(() => { lawniconsPromise = null; });
+    }
+    return lawniconsPromise;
+  }
+
+  function appendLawniconBatch() {
+    if (lawniconRendered >= lawniconFiltered.length) return;
+    const end = Math.min(lawniconFiltered.length, lawniconRendered + LAWNICON_BATCH);
+    const frag = document.createDocumentFragment();
+    for (let i = lawniconRendered; i < end; i++) {
+      const entry = lawniconFiltered[i];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `icon-choice${draftLawnicon?.iconValue === entry.n ? ' is-active' : ''}`;
+      btn.title = entry.n.replace(/^_/, '').replace(/_/g, ' ');
+      btn.dataset.lawnicon = entry.n;
+      btn.appendChild(buildLawniconSvg(entry, 'lawnicon-svg'));
+      btn.addEventListener('click', () => {
+        draftLawnicon = {
+          iconValue: entry.n,
+          lawniconDef: entry.v ? { v: entry.v, p: entry.p } : { p: entry.p },
+        };
+        lawniconGrid.querySelectorAll('.icon-choice.is-active').forEach((el) => el.classList.remove('is-active'));
+        btn.classList.add('is-active');
+        updateDialogPreview();
+      });
+      frag.appendChild(btn);
+    }
+    lawniconGrid.appendChild(frag);
+    lawniconRendered = end;
+  }
+
+  function renderLawniconPicker() {
+    if (!lawniconsData) return;
+    const q = (lawniconSearchInput?.value || '').trim().toLowerCase();
+    const qUnder = q.replace(/\s+/g, '_');
+    lawniconFiltered = q
+      ? lawniconsData.filter((item) => item.n.includes(qUnder) || item.n.replace(/_/g, ' ').includes(q))
+      : lawniconsData;
+
+    if (lawniconCount) {
+      lawniconCount.textContent = q
+        ? `${lawniconFiltered.length} / ${lawniconsData.length}`
+        : String(lawniconsData.length);
+    }
+
+    lawniconGrid.replaceChildren();
+    lawniconGrid.scrollTop = 0;
+    lawniconRendered = 0;
+
+    if (lawniconFiltered.length === 0) {
+      showLawniconStatus(AuraI18n.t('lawniconNoResults', '没有匹配的图标'));
+      return;
+    }
+
+    appendLawniconBatch();
+  }
+
   function renderMaterialPicker() {
     materialIconGrid.replaceChildren();
     MATERIAL_ICONS.forEach((name) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `icon-choice${draftIconValue === name ? ' is-active' : ''}`;
+      btn.className = `icon-choice${draftMaterialIcon === name ? ' is-active' : ''}`;
       btn.title = name;
       const ic = document.createElement('md-icon');
       ic.textContent = name;
       btn.appendChild(ic);
       btn.addEventListener('click', () => {
-        draftIconValue = name;
+        draftMaterialIcon = name;
         renderMaterialPicker();
         updateDialogPreview();
       });
@@ -1084,29 +1281,56 @@
     });
   }
 
+  function cancelIconRead() {
+    const reader = pendingIconReader;
+    // Invalidate first: abort can dispatch its callback synchronously.
+    pendingIconReader = null;
+    reader?.abort();
+    iconReadError.hidden = true;
+  }
+
+  function currentIconDraft() {
+    const base = { iconType: draftIconType, iconColor: draftIconColor };
+    if (draftIconType === 'lawnicon') return { ...base, ...draftLawnicon };
+    return { ...base, iconValue: draftIconType === 'image' ? linkIconUrlInput.value.trim() : draftMaterialIcon };
+  }
+
   function updateDialogPreview() {
     const tempLink = {
       name: linkNameInput.value.trim() || 'A',
       url: linkUrlInput.value.trim() || 'https://example.com',
-      iconType: draftIconType,
-      iconValue: draftIconType === 'image' ? linkIconUrlInput.value.trim() : draftIconValue,
-      iconColor: draftIconColor,
+      ...currentIconDraft(),
     };
+    const needsIcon = tempLink.iconType === 'lawnicon' && !hasLawnicon(tempLink);
+    dialogSaveBtn.disabled = needsIcon || pendingIconReader !== null;
+    lawniconHint.hidden = !needsIcon;
     const { style, node } = buildLinkIconContent(tempLink, 'preview-img', 'dock-item__monogram');
     dialogIconPreview.setAttribute('style', style);
     dialogIconPreview.replaceChildren(node);
   }
 
   function setIconTypeTab(type) {
+    if (type !== draftIconType) cancelIconRead();
     draftIconType = type;
     iconTypeTabs.forEach((t) => t.classList.toggle('is-active', t.dataset.iconType === type));
+    if (iconColorPicker) iconColorPicker.hidden = type !== 'material' && type !== 'lawnicon';
     panelMaterial.hidden = type !== 'material';
+    if (panelLawnicon) panelLawnicon.hidden = type !== 'lawnicon';
     panelImage.hidden = type !== 'image';
     panelFavicon.hidden = type !== 'favicon';
+    if (type === 'lawnicon') {
+      const session = linkDialogSession;
+      ensureLawniconsLoaded().then((data) => {
+        if (session !== linkDialogSession || draftIconType !== 'lawnicon') return;
+        if (data) renderLawniconPicker();
+        else showLawniconStatus(AuraI18n.t('lawniconLoadFailed', '图标库加载失败，请再次点击 Lawnicons 重试。'));
+      });
+    }
     updateDialogPreview();
   }
 
   function openLinkDialog(link = null) {
+    cancelIconRead();
     editingId = link ? link.id : null;
     editingOriginal = link ? structuredClone(link) : null;
     linkDialogTitle.textContent = link
@@ -1118,13 +1342,15 @@
 
     draftIconType = link ? link.iconType : 'material';
     draftIconColor = link?.iconColor || 'primary';
-    draftIconValue = link?.iconType === 'material' ? link.iconValue : 'public';
+    draftMaterialIcon = link?.iconType === 'material' ? link.iconValue : 'public';
+    draftLawnicon = link?.iconType === 'lawnicon' && hasLawnicon(link)
+      ? { iconValue: link.iconValue, lawniconDef: link.lawniconDef } : null;
     linkIconUrlInput.value = link?.iconType === 'image' ? link.iconValue : '';
+    if (lawniconSearchInput) lawniconSearchInput.value = '';
 
     colorDots.forEach((d) => d.classList.toggle('is-active', d.dataset.color === draftIconColor));
     setIconTypeTab(draftIconType);
     renderMaterialPicker();
-    updateDialogPreview();
 
     linkDialogScrim.hidden = false;
     setTimeout(() => linkNameInput.focus(), 60);
@@ -1132,6 +1358,7 @@
 
   function closeLinkDialog() {
     linkDialogSession++;
+    cancelIconRead();
     linkDialogScrim.hidden = true;
     if (failedLinkOperation?.type === 'edit' || failedLinkOperation?.type === 'add') {
       failedLinkOperation = null;
@@ -1333,8 +1560,14 @@
       }
     });
 
-    launcherToggleBtn.addEventListener('click', () => toggleLauncher());
+    launcherToggleBtn.addEventListener('click', () => toggleLauncher(undefined, { keepCalendar: launcherOpen }));
     launcherScrim.addEventListener('click', () => toggleLauncher(false));
+    launcherSheet.addEventListener('pointerdown', activateLauncher, true);
+    launcherSheet.addEventListener('focusin', activateLauncher);
+    AuraInfoShelf.bindPopoverLayer({
+      isFront: () => panelOrder.at(-1) === shelfRoot,
+      setVisible: visible => setPanelFront(shelfRoot, visible),
+    });
 
     launcherFilterInput.addEventListener('input', () => {
       launcherFilterClear.hidden = launcherFilterInput.value.length === 0;
@@ -1349,6 +1582,8 @@
     });
 
     settingsBtn.addEventListener('click', openSettingsWindow);
+    settingsWindow.addEventListener('pointerdown', activateSettings, true);
+    settingsWindow.addEventListener('focusin', activateSettings);
     settingsCloseBtn.addEventListener('click', closeSettingsWindow);
     addLinkBtn.addEventListener('click', () => openLinkDialog(null));
 
@@ -1703,6 +1938,26 @@
       tab.addEventListener('click', () => setIconTypeTab(tab.dataset.iconType));
     });
 
+    if (lawniconSearchInput) {
+      let lawniconDebounce = null;
+      // This filter lives inside the shortcut form. Keep Enter local to the filter.
+      lawniconSearchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing) e.preventDefault();
+      });
+      lawniconSearchInput.addEventListener('input', () => {
+        clearTimeout(lawniconDebounce);
+        lawniconDebounce = setTimeout(() => renderLawniconPicker(), 70);
+      });
+    }
+
+    if (lawniconGrid) {
+      lawniconGrid.addEventListener('scroll', () => {
+        if (lawniconGrid.scrollTop + lawniconGrid.clientHeight >= lawniconGrid.scrollHeight - 80) {
+          appendLawniconBatch();
+        }
+      }, { passive: true });
+    }
+
     colorDots.forEach((dot) => {
       dot.addEventListener('click', () => {
         draftIconColor = dot.dataset.color;
@@ -1713,17 +1968,34 @@
 
     linkNameInput.addEventListener('input', updateDialogPreview);
     linkUrlInput.addEventListener('input', updateDialogPreview);
-    linkIconUrlInput.addEventListener('input', updateDialogPreview);
+    linkIconUrlInput.addEventListener('input', () => {
+      cancelIconRead();
+      updateDialogPreview();
+    });
 
     linkIconFileInput.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
-      if (!file) return;
+      e.target.value = ''; // Allow selecting the same file again after a failed read.
+      if (!file || linkDialogScrim.hidden || draftIconType !== 'image') return;
+      cancelIconRead();
+      const session = linkDialogSession;
       const reader = new FileReader();
-      reader.onload = () => {
-        linkIconUrlInput.value = String(reader.result || '');
-        setIconTypeTab('image');
+      pendingIconReader = reader;
+      dialogSaveBtn.disabled = true;
+      const finish = (value) => {
+        if (session !== linkDialogSession || reader !== pendingIconReader || draftIconType !== 'image') return;
+        pendingIconReader = null;
+        if (value) linkIconUrlInput.value = value;
+        iconReadError.hidden = Boolean(value);
+        updateDialogPreview();
       };
-      reader.readAsDataURL(file);
+      reader.onload = () => finish(reader.result);
+      reader.onerror = reader.onabort = () => finish(null);
+      try {
+        reader.readAsDataURL(file);
+      } catch {
+        finish(null);
+      }
     });
 
     dialogCancelBtn.addEventListener('click', closeLinkDialog);
@@ -1733,19 +2005,19 @@
 
     linkForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (linkSubmitting) return;
+      if (linkSubmitting || pendingIconReader) return;
       const name = linkNameInput.value.trim();
       const url = normalizeUrl(linkUrlInput.value);
       if (!name || !url) return;
+      const icon = currentIconDraft();
+      if (icon.iconType === 'lawnicon' && !hasLawnicon(icon)) return;
 
       const payload = {
         id: editingId || `link-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name,
         url,
         pinned: linkPinnedSwitch.checked,
-        iconType: draftIconType,
-        iconValue: draftIconType === 'image' ? linkIconUrlInput.value.trim() : draftIconValue,
-        iconColor: draftIconColor,
+        ...icon,
       };
       const operation = editingId
         ? { type: 'edit', id: editingId, expected: structuredClone(editingOriginal), link: payload }
@@ -1757,12 +2029,22 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (!linkDialogScrim.hidden) closeLinkDialog();
-        else if (!itemContextMenu.hidden) closeContextMenu();
-        else if (!settingsWindow.hidden) closeSettingsWindow();
-        else if (launcherOpen) toggleLauncher(false);
-        else AuraInfoShelf.closePopover();
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+      // Escape follows the same order as painting, including reactivated panels.
+      const front = panelOrder.at(-1);
+      if (!linkDialogScrim.hidden) closeLinkDialog();
+      else if (!itemContextMenu.hidden) closeContextMenu();
+      else if (front === shelfRoot) {
+        AuraInfoShelf.closePopover();
+        focusFrontPanel();
+      } else if (front === launcherSheet) toggleLauncher(false, { keepCalendar: true });
+      else if (front === settingsWindow) {
+        if (!dateFormatMenu.hidden) {
+          closeDateFormatMenu();
+          dateFormatBtn.focus({ preventScroll: true });
+        } else {
+          closeSettingsWindow();
+        }
       }
     });
   }

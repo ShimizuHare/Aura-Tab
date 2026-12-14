@@ -26,6 +26,7 @@
   "tabFavicon": "Auto Icon",
   "fieldIconUrl": "Image / SVG URL (or upload below)",
   "uploadIconHint": "Click to choose a local image or SVG",
+  "iconReadFailed": "Could not read the image. Please choose the file again.",
   "faviconHint": "Automatically fetches the site's favicon, falling back to a Material monogram badge.",
   "cancel": "Cancel",
   "save": "Save",
@@ -129,5 +130,11 @@
   "settingsLinkConflict": "This link changed in another tab. Your input is preserved. Review it and save again.",
   "settingsLinkReview": "Another tab saved the link below. Review it before replacing it.",
   "settingsLinkOverwrite": "Replace with my edits",
-  "settingsLinkMissing": "This link was deleted in another tab. Your input is preserved."
+  "settingsLinkMissing": "This link was deleted in another tab. Your input is preserved.",
+  "tabLawnicons": "Lawnicons",
+  "lawniconChoose": "Choose an icon before saving.",
+  "lawniconLoading": "Loading icons…",
+  "lawniconLoadFailed": "Could not load icons. Click Lawnicons again to retry.",
+  "lawniconNoResults": "No matching icons",
+  "searchLawniconsPlaceholder": "Search 10,000+ Lawnicons..."
 }

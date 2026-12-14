@@ -113,6 +113,7 @@
     class="launcher-sheet"
     id="launcherSheet"
     role="dialog"
+    inert
     aria-hidden="true"
   >
     <header class="launcher-header">
@@ -321,6 +322,7 @@
     class="chromeos-window"
     id="settingsWindow"
     role="dialog"
+    tabindex="-1"
     aria-labelledby="settingsWindowTitle"
     hidden
   >
@@ -734,24 +736,43 @@
         </div>
 
         <div class="icon-config">
-          <div class="icon-type-tabs" role="tablist">
+          <div class="icon-type-tabs icon-type-tabs--4" role="tablist">
             <button type="button" class="icon-type-tab is-active" data-icon-type="material" data-i18n="tabMaterial">Material 图标</button>
+            <button type="button" class="icon-type-tab" data-icon-type="lawnicon" data-i18n="tabLawnicons">Lawnicons</button>
             <button type="button" class="icon-type-tab" data-icon-type="image" data-i18n="tabImage">自定义图片</button>
             <button type="button" class="icon-type-tab" data-icon-type="favicon" data-i18n="tabFavicon">自动图标</button>
           </div>
 
+          <div class="color-picker-row" id="iconColorPicker">
+            <button type="button" class="color-dot is-active" data-color="primary" style="--c: var(--md-sys-color-primary-container); --fg: var(--md-sys-color-on-primary-container)"></button>
+            <button type="button" class="color-dot" data-color="secondary" style="--c: var(--md-sys-color-secondary-container); --fg: var(--md-sys-color-on-secondary-container)"></button>
+            <button type="button" class="color-dot" data-color="tertiary" style="--c: var(--md-sys-color-tertiary-container); --fg: var(--md-sys-color-on-tertiary-container)"></button>
+            <button type="button" class="color-dot" data-color="blue" style="--c: #d3e3fd; --fg: #041e49"></button>
+            <button type="button" class="color-dot" data-color="green" style="--c: #c4eed0; --fg: #072711"></button>
+            <button type="button" class="color-dot" data-color="coral" style="--c: #ffdad6; --fg: #410002"></button>
+            <button type="button" class="color-dot" data-color="amber" style="--c: #ffdea6; --fg: #261900"></button>
+            <button type="button" class="color-dot" data-color="violet" style="--c: #eaddff; --fg: #21005d"></button>
+          </div>
+
           <div class="icon-panel" id="panelMaterial">
-            <div class="color-picker-row" id="iconColorPicker">
-              <button type="button" class="color-dot is-active" data-color="primary" style="--c: var(--md-sys-color-primary-container); --fg: var(--md-sys-color-on-primary-container)"></button>
-              <button type="button" class="color-dot" data-color="secondary" style="--c: var(--md-sys-color-secondary-container); --fg: var(--md-sys-color-on-secondary-container)"></button>
-              <button type="button" class="color-dot" data-color="tertiary" style="--c: var(--md-sys-color-tertiary-container); --fg: var(--md-sys-color-on-tertiary-container)"></button>
-              <button type="button" class="color-dot" data-color="blue" style="--c: #d3e3fd; --fg: #041e49"></button>
-              <button type="button" class="color-dot" data-color="green" style="--c: #c4eed0; --fg: #072711"></button>
-              <button type="button" class="color-dot" data-color="coral" style="--c: #ffdad6; --fg: #410002"></button>
-              <button type="button" class="color-dot" data-color="amber" style="--c: #ffdea6; --fg: #261900"></button>
-              <button type="button" class="color-dot" data-color="violet" style="--c: #eaddff; --fg: #21005d"></button>
-            </div>
             <div class="material-icon-grid" id="materialIconGrid"></div>
+          </div>
+
+          <div class="icon-panel" id="panelLawnicon" hidden>
+            <div class="lawnicon-search-bar">
+              <md-icon class="lawnicon-search-bar__icon">search</md-icon>
+              <input
+                type="text"
+                class="lawnicon-search-bar__input"
+                id="lawniconSearchInput"
+                placeholder="搜索 10,000+ Lawnicons 图标..."
+                data-i18n-placeholder="searchLawniconsPlaceholder"
+                autocomplete="off"
+              />
+              <span class="lawnicon-count" id="lawniconCount"></span>
+            </div>
+            <div class="material-icon-grid lawnicon-grid" id="lawniconGrid"></div>
+            <div id="lawniconHint" role="status" data-i18n="lawniconChoose" hidden>请先选择一个图标再保存。</div>
           </div>
 
           <div class="icon-panel" id="panelImage" hidden>
@@ -769,6 +790,7 @@
               <span data-i18n="uploadIconHint">点击选择本地图片或 SVG 图标</span>
               <input type="file" id="linkIconFileInput" accept="image/*,.svg" hidden />
             </label>
+            <p class="icon-panel__hint" id="iconReadError" role="alert" data-i18n="iconReadFailed" hidden>无法读取图片，请重新选择文件。</p>
           </div>
 
           <div class="icon-panel" id="panelFavicon" hidden>

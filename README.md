@@ -1,4 +1,4 @@
-# Aura Tab
+# Aura Tab 1.3.0
 
 Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material Design 3 Expressive 风格呈现搜索、快捷链接、壁纸、日历和媒体信息栏，并提供多语言界面与可调整的外观设置。
 
@@ -8,6 +8,7 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 
 - 在 Google 与 Bing 之间切换搜索引擎，并可选择启用搜索建议。搜索建议依赖搜索服务的非正式补全接口，服务端变化可能导致功能暂时不可用。
 - 添加、编辑、固定和删除快捷链接，可选择在当前标签页或新标签页打开。
+- 为快捷方式选择 Material 图标、Lawnicons、自定义图片或网站自动图标。Lawnicons 支持按名称搜索和换色。
 - 选择纯色画布、Bing 每日壁纸、随机动漫壁纸或自定义图片，也可上传本地图片；可调节壁纸模糊和暗角效果。
 - 设置浅色、深色或跟随系统主题，选择预设或自定义强调色，并可启用从壁纸提取配色的莫奈取色效果。
 - 调整 Logo 大小、页面缩放、毛玻璃效果、窗口拖动倾斜与视差效果，以及自定义光标。
@@ -22,13 +23,29 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 2. 在 Chrome 地址栏打开 `chrome://extensions`。
 3. 开启右上角的“开发者模式”。
 4. 选择“加载已解压的扩展程序”，并选中项目目录，也就是包含 `manifest.json` 的目录。
-5. 打开新标签页即可使用 Aura Tab。**首次加载图标和配置可能会花费一段事件**。
+5. 打开新标签页即可使用 Aura Tab。首次加载图标和配置可能需要一点时间。
+
+更新已加载的扩展时，请保留原目录，在 `chrome://extensions` 中点击 Aura Tab 的「重新加载」，再打开一个新标签页。无需卸载扩展。
 
 ## 设置与数据
 
 点击页面上的设置入口即可调整功能。设置通过 Chrome 的本地扩展存储保存。若在普通网页环境下运行部分日历模块，则其缓存会回退到该网页的 `localStorage`。
 
 本项目不会将设置上传到项目作者的服务器。搜索、壁纸、日历数据与音频采集会按所选功能访问相应的第三方服务或由 Chrome 请求用户授权。搜索建议可在设置中关闭。
+
+## 1.3.0 更新
+
+### 快捷方式图标
+
+- 在启动器中添加或编辑快捷方式，切换到「Lawnicons」，输入 `github` 等关键词，点选图标后保存。图标库随扩展提供，首次打开时按需加载，滚动列表可查看更多结果。
+- Material 和 Lawnicons 分别记住本次编辑中的选择。在图标搜索框按 Enter 不会提交表单，未选中有效的 Lawnicons 图标时会提示选图。
+- 上传本地图片时，读取完成后才能保存。连续选图以最后一次为准。切换图标类型、改填图片网址或取消编辑后，先前的读取结果不会覆盖新选择。读取失败时保留原图，可重新选择同一文件。
+
+### 设置与实时预览
+
+- 打开设置后，可再打开启动器或日历，边调节外观和日历选项，边查看效果。点击窗口露出的部分即可将它移到最前，拖动或缩放设置窗口时也会保留预览。
+- 若日历或启动器已打开但被遮住，点击右下角日期或 Dock 启动器按钮可将它移到最前。再次点击对应按钮即可收起。切换层级时保留选中日期和搜索内容。
+- 按 Esc 依次关闭最前方的弹窗或面板。快捷方式编辑框和右键菜单优先关闭。
 
 ## ver 1.2.0 Update
 
@@ -77,6 +94,7 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 
 ## 数据来源与许可
 
+- [Lawnicons](https://github.com/LawnchairLauncher/lawnicons) 由 Lawnchair 团队及社区贡献者维护，采用 [Apache License 2.0](https://raw.githubusercontent.com/LawnchairLauncher/lawnicons/develop/LICENSE)。本项目将图标路径整理为 `assets/lawnicons.json`，供浏览器在本地绘制 SVG。[随附许可文本](licenses/Lawnicons-Apache-2.0.txt)适用于该图标资源。各品牌名称及商标归其权利人所有。
 - 二十四节气日期数据来自 [Koyomi Days Open Data](https://koyomidays.com/en/open-data/)，许可为 CC BY 4.0。
 - 日本法定节假日 CSV 由[日本内阁府](https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv)公布。
 - 中国节假日数据由 [Timor API](https://timor.tech/api/holiday/) 提供。
@@ -100,10 +118,10 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 
 project 里面的很多元素来自 ChromeOS！它的 UI 真的非常好看！非常推荐大家去尝试\~
 
-![案发现场1](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-0034102.md.jpg) 
+![案发现场1](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-0034102.md.jpg)
 
 
-![案发现场2](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-003351.md.png) 
+![案发现场2](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-003351.md.png)
 
 
 ![一拍即合](https://cdn.postimage.me/2026/12/13/Screenshot_20261214-003338.md.png)

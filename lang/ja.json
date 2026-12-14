@@ -26,6 +26,7 @@
   "tabFavicon": "自動アイコン",
   "fieldIconUrl": "画像 / SVG URL (または下でアップロード)",
   "uploadIconHint": "クリックしてローカル画像または SVG を選択",
+  "iconReadFailed": "画像を読み込めませんでした。ファイルを選び直してください。",
   "faviconHint": "サイトのファビコンを自動取得します。取得できない場合は頭文字バッジを表示します。",
   "cancel": "キャンセル",
   "save": "保存",
@@ -129,5 +130,11 @@
   "settingsLinkConflict": "このリンクは別のタブで変更されています。入力は保持されています。確認して再度保存してください。",
   "settingsLinkReview": "別のタブで以下のリンクが保存されました。上書きする前に確認してください。",
   "settingsLinkOverwrite": "入力内容で上書き",
-  "settingsLinkMissing": "このリンクは別のタブで削除されています。入力は保持されています。"
+  "settingsLinkMissing": "このリンクは別のタブで削除されています。入力は保持されています。",
+  "tabLawnicons": "Lawnicons",
+  "lawniconChoose": "保存する前にアイコンを選択してください。",
+  "lawniconLoading": "アイコンを読み込んでいます…",
+  "lawniconLoadFailed": "読み込みに失敗しました。Lawnicons をもう一度クリックして再試行してください。",
+  "lawniconNoResults": "一致するアイコンがありません",
+  "searchLawniconsPlaceholder": "10,000+ の Lawnicons を検索..."
 }

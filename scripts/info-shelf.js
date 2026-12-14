@@ -8,6 +8,7 @@ const AuraInfoShelf = (() => {
 
   let stateRef = null;
   let activePopover = null; // 'clock' | 'calendar' | 'media' | null
+  let popoverLayer = null;
   let calYear = new Date().getFullYear();
   let calMonth = new Date().getMonth();
   let selectedDate = new Date();
@@ -231,9 +232,24 @@ const AuraInfoShelf = (() => {
     }
   }
 
+  function bindPopoverLayer(layer) {
+    popoverLayer = layer;
+    const raise = () => {
+      if (activePopover === 'calendar') layer.setVisible(true);
+    };
+    // Capture before the day handler replaces the grid and stops propagation.
+    $('calendarPopover').addEventListener('pointerdown', raise, true);
+    $('calendarPopover').addEventListener('focusin', raise);
+  }
+
   function openPopover(name) {
+    if (name === 'calendar' && activePopover === name && popoverLayer && !popoverLayer.isFront()) {
+      popoverLayer.setVisible(true);
+      return;
+    }
     const next = activePopover === name ? null : name;
     activePopover = next;
+    popoverLayer?.setVisible(Boolean(next));
 
     $('clockPopover').hidden = next !== 'clock';
     $('calendarPopover').hidden = next !== 'calendar';
@@ -249,8 +265,10 @@ const AuraInfoShelf = (() => {
     }
   }
 
-  function closePopover() {
-    if (activePopover) openPopover(null);
+  function closePopover({ keepCalendar = false } = {}) {
+    if (!activePopover || (keepCalendar && activePopover === 'calendar')) return false;
+    openPopover(null);
+    return true;
   }
 
   async function inspectTabMedia(tabId) {
@@ -705,9 +723,13 @@ const AuraInfoShelf = (() => {
     });
 
     document.addEventListener('click', (e) => {
-      if (activePopover && !e.target.closest('#infoShelfWrap')) {
-        closePopover();
-      }
+      if (!activePopover) return;
+      // Use the original path even when a control re-renders during the click.
+      const path = e.composedPath();
+      if (path.includes($('infoShelfWrap'))) return;
+      // The Dock button handles its own toggle or raise before the click bubbles.
+      if (path.includes($('launcherToggleBtn'))) return;
+      closePopover({ keepCalendar: path.includes($('settingsWindow')) || path.includes($('launcherSheet')) });
     });
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -754,5 +776,5 @@ const AuraInfoShelf = (() => {
     if (activePopover === 'calendar') renderCalendar(null);
   }
 
-  return { init, refresh, closePopover, updateDockPush };
+  return { init, refresh, bindPopoverLayer, closePopover, updateDockPush };
 })();

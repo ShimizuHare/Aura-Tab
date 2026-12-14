@@ -213,9 +213,10 @@ test('delete compares the version shown when the menu opened', () => {
 test('canceling an unsaved link removes its retry operation', () => {
   const context = vm.createContext({
     linkDialogSession: 0, linkDialogScrim: { hidden: false }, editingId: 'a', editingOriginal: {},
+    pendingIconReader: null, iconReadError: { hidden: true },
     failedLinkOperation: { type: 'edit', id: 'a' }, $: () => null,
   });
-  vm.runInContext(extract('closeLinkDialog'), context);
+  vm.runInContext(extract('cancelIconRead') + extract('closeLinkDialog'), context);
   context.closeLinkDialog();
   assert.equal(context.failedLinkOperation, null);
 });
