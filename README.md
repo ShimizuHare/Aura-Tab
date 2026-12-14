@@ -83,7 +83,7 @@ Aura Tab 是一个面向 Chrome 的自定义新标签页扩展。它以 Material
 
 ---
 
-前端设计：Gemini 4 Hydrogen
+前端设计：Sakuraba_Haruhi，Gemini 4 Hydrogen
 
 后端开发：Gemini 4 Hydrogen，ChatGPT 6.1 Sol，ChatGPT 6.3 Astra
 
