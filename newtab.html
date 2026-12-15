@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>新标签页</title>
+  <script src="scripts/monet.js"></script>
+  <script src="scripts/theme-startup.js"></script>
 
   <!-- Google Sans, Noto Sans, Noto Sans SC/TC/JP & Material Symbols Rounded Variable Icon Pack -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -373,7 +375,7 @@
         <div class="settings-row">
           <div>
             <div class="settings-row__label" data-i18n="settingsMonet">壁纸莫奈取色</div>
-            <div class="settings-row__desc" data-i18n="settingsMonetDesc">自动从当前壁纸提取主色调并生成 MD3E 配色</div>
+            <div class="settings-row__desc" data-i18n="settingsMonetDesc">更换或刷新图片壁纸时自动应用新主色。纯净画布（纯色背景）不取色。</div>
           </div>
           <md-switch id="monetSwitch"></md-switch>
         </div>
@@ -649,6 +651,17 @@
           <button type="button" class="mode-pill" data-lang="en">English</button>
         </div>
       </div>
+
+      <!-- Settings Transfer (Backup / Restore) -->
+      <div class="settings-card">
+        <h3 class="settings-card__title" data-i18n="transferSection">设置备份与恢复</h3>
+        <div class="transfer-actions">
+          <button type="button" class="transfer-btn transfer-btn--primary" id="transferExport" data-i18n="transferExport">导出设置</button>
+          <button type="button" class="transfer-btn transfer-btn--tonal" id="transferImport" data-i18n="transferImport">导入设置</button>
+        </div>
+        <input type="file" id="transferFile" accept=".json,application/json" hidden />
+        <div class="transfer-status" id="transferStatus" role="status" aria-live="polite"></div>
+      </div>
     </div>
 
     <div class="chromeos-window__scrollbar" id="settingsScrollbar" aria-hidden="true">
@@ -812,12 +825,58 @@
     </div>
   </div>
 
+  <!-- Settings Transfer Confirmation Modal Dialog (MD3E) -->
+  <div class="dialog-scrim" id="transferScrim" hidden>
+    <div
+      class="md3e-dialog transfer-dialog"
+      id="transferDialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="transferTitle"
+      aria-describedby="transferSummary"
+    >
+      <header class="transfer-dialog__header">
+        <h2 class="md3e-dialog__title" id="transferTitle"></h2>
+        <p class="md3e-dialog__subtitle transfer-dialog__summary" id="transferSummary"></p>
+      </header>
+
+      <div class="md3e-dialog__body">
+        <div class="transfer-dialog__options">
+          <label class="transfer-option" for="transferLinks">
+            <input type="checkbox" class="transfer-option__checkbox" id="transferLinks" />
+            <span class="transfer-option__text">
+              <span class="transfer-option__label" id="transferLinksLabel"></span>
+              <span class="transfer-option__hint" id="transferLinksHint" hidden></span>
+            </span>
+          </label>
+
+          <label class="transfer-option" for="transferCustom">
+            <input type="checkbox" class="transfer-option__checkbox" id="transferCustom" />
+            <span class="transfer-option__text">
+              <span class="transfer-option__label" id="transferCustomLabel"></span>
+              <span class="transfer-option__hint" id="transferCustomHint" hidden></span>
+            </span>
+          </label>
+        </div>
+
+        <p class="transfer-dialog__note" id="transferNote"></p>
+        <div class="transfer-dialog__error" id="transferError" role="alert" hidden></div>
+
+        <footer class="md3e-dialog__actions">
+          <button type="button" class="md3e-text-btn" id="transferCancel" data-i18n="cancel">取消</button>
+          <button type="button" class="md3e-filled-btn" id="transferConfirm"></button>
+        </footer>
+      </div>
+    </div>
+  </div>
+
   <script src="scripts/md3e-components.js"></script>
   <script src="scripts/settings-defaults.js"></script>
   <script src="scripts/storage.js"></script>
   <script src="scripts/settings-controller.js"></script>
+  <script src="scripts/settings-transfer.js"></script>
+  <script src="scripts/transfer-ui.js"></script>
   <script src="scripts/i18n.js"></script>
-  <script src="scripts/monet.js"></script>
   <script src="scripts/calendar-holidays.js"></script>
   <script src="scripts/japanese-era.js"></script>
   <script src="scripts/spectrum.js"></script>

@@ -18,6 +18,7 @@
     const lastRevision = latestSnapshot?._auraRevision ?? -1;
     if (revision < lastRevision || (revision === lastRevision && latestSnapshot)) return;
     latestSnapshot = clone(snapshot);
+    globalThis.AuraThemePreview?.remember(latestSnapshot);
     for (const listener of [...listeners]) { try { listener(clone(latestSnapshot)); } catch (error) { console.error('AuraStorage subscriber failed', error); } }
   }
   function withLocalLock(fn) {
@@ -56,6 +57,19 @@
       if (typeof patch[key] !== type || (type === 'number' && !Number.isFinite(patch[key]))) throw makeError('INVALID_PATCH', `Invalid value for ${key}`);
     }
   }
+  function validateImport(patch, expectedRevision) {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw makeError('INVALID_ARGUMENT', 'Invalid expected revision');
+    if (!isRecord(patch)) throw makeError('INVALID_ARGUMENT', 'Patch must be an object');
+    const fields = { ...patch }; delete fields.links; validatePatch(fields);
+    if (own(patch, 'links')) {
+      if (!Array.isArray(patch.links)) throw makeError('INVALID_PATCH', 'Links must be an array');
+      const ids = new Set();
+      for (const link of patch.links) {
+        if (!isRecord(link) || typeof link.id !== 'string' || !link.id || Object.keys(link).some(key => forbiddenKeys.includes(key)) || ids.has(link.id)) throw makeError('INVALID_PATCH', 'Invalid or duplicate imported link');
+        ids.add(link.id);
+      }
+    }
+  }
   function validateLink(link) {
     if (!isRecord(link) || typeof link.id !== 'string' || !link.id || Object.keys(link).some((key) => forbiddenKeys.includes(key))) throw makeError('INVALID_ARGUMENT', 'Invalid link');
   }
@@ -87,9 +101,19 @@
   async function localMutate(action, payload = {}) {
     return withLocalLock(() => {
       const current = readLocal(); let next = current;
-      if (action === 'update') { validatePatch(payload.patch); next = { ...current, ...clone(payload.patch) }; }
-      else if (action === 'editLink') next = applyLinkOperation(current, payload.operation);
-      next._auraRevision = current._auraRevision + 1; return commitLocal(next);
+      if (action === 'update') {
+        validatePatch(payload.patch);
+        const patch = filterImportedWallpaper(current, payload);
+        if (!Object.keys(patch).length) return current;
+        next = { ...current, ...clone(patch) };
+      } else if (action === 'importSettings') {
+        validateImport(payload.patch, payload.expectedRevision);
+        if (current._auraRevision !== payload.expectedRevision) throw makeError('IMPORT_CONFLICT', 'Settings changed since the import was prepared');
+        next = { ...current, ...clone(payload.patch) };
+      } else if (action === 'editLink') next = applyLinkOperation(current, payload.operation);
+      next._auraRevision = current._auraRevision + 1;
+      if (action === 'importSettings') next._auraImportRevision = next._auraRevision;
+      return commitLocal(next);
     });
   }
   function perform(action, payload) { return extension ? request(action, payload) : localMutate(action, payload); }
@@ -107,9 +131,13 @@
       publish(snapshot);
       return clone(latestSnapshot || snapshot);
     },
-    update(patch) {
+    update(patch, expectedImportRevision = latestSnapshot?._auraImportRevision || 0) {
       try { validatePatch(patch); } catch (error) { return Promise.reject(error); }
-      return serializedClient('update', { patch: clone(patch) });
+      return serializedClient('update', { patch: clone(patch), expectedImportRevision });
+    },
+    importSettings(patch, expectedRevision) {
+      try { validateImport(patch, expectedRevision); } catch (error) { return Promise.reject(error); }
+      return serializedClient('importSettings', { patch: clone(patch), expectedRevision });
     },
     editLink(operation) { return serializedClient('editLink', { operation: clone(operation) }); },
     subscribe(listener) { if (typeof listener !== 'function') throw new TypeError('Listener must be a function'); listeners.add(listener); return () => listeners.delete(listener); },

@@ -76,6 +76,23 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
     }
   }
 
+  function validateImport(patch, expectedRevision) {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw error('INVALID_ARGUMENT', 'Invalid expected revision');
+    if (!record(patch)) throw error('INVALID_ARGUMENT', 'Patch must be an object');
+    const fields = { ...patch };
+    delete fields.links;
+    validatePatch(fields);
+    if (own(patch, 'links')) {
+      if (!Array.isArray(patch.links)) throw error('INVALID_PATCH', 'Links must be an array');
+      const ids = new Set();
+      for (const link of patch.links) {
+        validateLink(link, 'imported link');
+        if (ids.has(link.id)) throw error('INVALID_PATCH', 'Duplicate imported link ID');
+        ids.add(link.id);
+      }
+    }
+  }
+
   async function runOperation(message) {
     const stored = await readStored();
     const current = currentState(stored);
@@ -84,6 +101,12 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
     let next = current;
     if (message.action === 'update') {
       validatePatch(message.patch);
+      const patch = filterImportedWallpaper(current, message);
+      if (!Object.keys(patch).length) return current;
+      next = { ...current, ...clone(patch) };
+    } else if (message.action === 'importSettings') {
+      validateImport(message.patch, message.expectedRevision);
+      if (current._auraRevision !== message.expectedRevision) throw error('IMPORT_CONFLICT', 'Settings changed since the import was prepared');
       next = { ...current, ...clone(message.patch) };
     } else if (message.action === 'editLink') {
       next = applyLinkEdit(current, message.operation);
@@ -91,6 +114,7 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
       throw error('INVALID_ACTION', 'Unknown settings action');
     }
     next._auraRevision = current._auraRevision + 1;
+    if (message.action === 'importSettings') next._auraImportRevision = next._auraRevision;
     await writeStored(next);
     const snapshot = clone(next);
     chrome.runtime.sendMessage({ type: 'aura-settings', event: 'committed', snapshot }, () => {

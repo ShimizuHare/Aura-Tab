@@ -26,3 +26,12 @@ const DEFAULT_STATE = {
   calShowCnHolidays: true, calShowSolarTerms: true, calShowJpHolidays: false,
   language: 'zh-CN', links: DEFAULT_LINKS,
 };
+
+// An import can restore the same image. Reject older async wallpaper results
+// inside the writer queue even before the requesting page receives the event.
+function filterImportedWallpaper(current, { patch, expectedImportRevision }) {
+  if ((expectedImportRevision ?? 0) === (current._auraImportRevision || 0)) return patch;
+  const safe = { ...patch };
+  for (const key of ['animeWallpaperUrl', 'bingWallpaperUrl', 'bingWallpaperDate', 'bingWallpaperTitle']) delete safe[key];
+  return safe;
+}

@@ -94,6 +94,7 @@
   let wpFadeTimer = null;
   let currentWpSrc = '';
   let wallpaperGeneration = 0;
+  let notifyWallpaperReady;
 
   // Settings Window
   const settingsWindow = $('settingsWindow');
@@ -289,6 +290,8 @@
     if (!settingsReady) return;
     const changed = new Set(keys);
     const has = (...fields) => fields.some((field) => changed.has(field));
+    // Cancel even same-image refreshes before language loading can yield.
+    if (has('_auraImportRevision')) ++wallpaperGeneration;
     if (has('language')) await AuraI18n.load(state.language);
     if (has('engine', 'language', 'searchSuggestionsEnabled')) {
       invalidateSuggestions();
@@ -546,6 +549,7 @@
     }
     try {
       const res = await fetch('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN');
+      if (res.ok === false) return;
       const data = await res.json();
       if (generation !== wallpaperGeneration || state.wallpaperType !== 'bing') return;
       const item = data?.images?.[0];
@@ -555,6 +559,7 @@
         state.bingWallpaperDate = todayStr;
         bingWallpaperTitle.textContent = state.bingWallpaperTitle;
         void persistSettings(['bingWallpaperUrl', 'bingWallpaperTitle', 'bingWallpaperDate']);
+        return true;
       }
     } catch {
       if (generation === wallpaperGeneration) bingWallpaperTitle.textContent = 'Bing Daily (Offline)';
@@ -565,7 +570,9 @@
     if (!force && state.animeWallpaperUrl) return;
     try {
       const res = await fetch(`https://api.mtyqx.cn/tapi/random.php?t=${Date.now()}`);
+      if (!res.ok) return;
       const blob = await res.blob();
+      if (!blob.size || !blob.type.startsWith('image/')) return;
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(reader.error);
@@ -573,13 +580,18 @@
         reader.readAsDataURL(blob);
       });
       if (generation !== wallpaperGeneration || state.wallpaperType !== 'anime') return;
-      if (dataUrl) {
+      // A successful HTTP response can still contain an invalid image.
+      const image = new Image();
+      image.src = dataUrl;
+      await image.decode();
+      if (generation !== wallpaperGeneration || state.wallpaperType !== 'anime') return;
+      if (image.naturalWidth && image.naturalHeight) {
         state.animeWallpaperUrl = dataUrl;
         void persistSettings(['animeWallpaperUrl']);
+        return true;
       }
     } catch {
-      if (generation !== wallpaperGeneration || state.wallpaperType !== 'anime') return;
-      state.animeWallpaperUrl = `https://api.mtyqx.cn/tapi/random.php?t=${Date.now()}`;
+      // Keep the last good image. A random URL would change on reload.
     }
   }
 
@@ -593,8 +605,11 @@
     rootEl.style.setProperty('--wp-dim', String((state.wallpaperDim ?? 16) / 100));
   }
 
-  async function applyWallpaper(persist = true, { remote = false, force = false } = {}) {
+  async function applyWallpaper(persist = true, { remote = false, force = false, recolor = persist, restoring = false } = {}) {
     const generation = ++wallpaperGeneration;
+    const startingAccent = state.customAccent;
+    const previousSrc = getActiveWallpaperSrc();
+    let refreshed = false;
     if (persist) void persistSettings(['wallpaperType', 'wallpaperUrl']);
     wallpaperTypeTabs.forEach((t) => t.classList.toggle('is-active', t.dataset.wpType === state.wallpaperType));
     wpBingPanel.hidden = state.wallpaperType !== 'bing';
@@ -606,9 +621,9 @@
 
     if (state.wallpaperType === 'bing') {
       if (remote) bingWallpaperTitle.textContent = state.bingWallpaperTitle || 'Bing Daily';
-      else await fetchBingDaily(force, generation);
+      else refreshed = await fetchBingDaily(force, generation);
     } else if (!remote && state.wallpaperType === 'anime') {
-      await fetchAnimeWallpaper(force, generation);
+      refreshed = await fetchAnimeWallpaper(force, generation);
     }
 
     if (generation !== wallpaperGeneration) return;
@@ -631,13 +646,19 @@
           activeWpSlot = nextSlot;
           nextImg.classList.add('is-visible');
           prevImg.classList.remove('is-visible');
+          if (state.wallpaperType === 'anime' && nextImg.naturalWidth > 0) void notifyWallpaperReady?.();
         };
 
         nextImg.onload = reveal;
         nextImg.onerror = reveal;
-        nextImg.src = src;
-        if (nextImg.complete && nextImg.naturalWidth > 0) {
-          requestAnimationFrame(reveal);
+        // An imported anime image can still be decoded in the other slot.
+        // Reuse it directly instead of reassigning the same large Data URL.
+        if (state.wallpaperType === 'anime' && src.startsWith('data:') &&
+            nextImg.complete && nextImg.naturalWidth > 0 && nextImg.src === src) {
+          reveal();
+        } else {
+          nextImg.src = src;
+          if (nextImg.complete && nextImg.naturalWidth > 0) requestAnimationFrame(reveal);
         }
       }
     } else {
@@ -658,7 +679,11 @@
     }
 
     if (state.monetEnabled && src) {
-      await runMonetExtraction(false, remote);
+      // A new tab reuses its saved shade. Only the tab that changed the
+      // wallpaper chooses and publishes a new dominant color.
+      const changed = recolor || (refreshed && (force || src !== previousSrc));
+      const keepAccent = remote || restoring || state.customAccent !== startingAccent;
+      await runMonetExtraction(Boolean(changed), keepAccent);
     } else {
       monetPaletteRow.hidden = true;
     }
@@ -1285,6 +1310,7 @@
     const reader = pendingIconReader;
     // Invalidate first: abort can dispatch its callback synchronously.
     pendingIconReader = null;
+    linkIconUrlInput.setCustomValidity('');
     reader?.abort();
     iconReadError.hidden = true;
   }
@@ -1500,7 +1526,40 @@
     suggestTimer = setTimeout(() => fetchSuggestions(query), 130);
   }
 
+  function bindSettingsTransfer() {
+    notifyWallpaperReady = AuraTransferUI.bind({
+      async snapshot() {
+        if (!await settingsController.flush()) throw new Error('Storage pending');
+        const stored = await AuraStorage.load();
+        // The layer can still show a private image during a mode change.
+        // Never copy it into the anime slot, even if the cache is empty.
+        if (stored.wallpaperType === 'anime') {
+          const active = activeWpSlot === 'A' ? wallpaperImgA : wallpaperImgB;
+          const cached = stored.animeWallpaperUrl;
+          // currentWpSrc can point at the next image before it becomes visible.
+          if (state.wallpaperType !== 'anime' || state.animeWallpaperUrl !== cached ||
+              currentWpSrc !== cached || active.src !== cached || active.naturalWidth === 0) {
+            stored.animeWallpaperUrl = '';
+          }
+        }
+        return stored;
+      },
+      loadIcons: ensureLawniconsLoaded,
+      async commit(patch, expectedRevision) {
+        if (!await settingsController.flush()) throw new Error('Storage pending');
+        // Fence off older downloads and file reads before the worker starts.
+        // Otherwise a late refresh can enqueue a write behind the import.
+        ++wallpaperGeneration;
+        const saved = await AuraStorage.importSettings(patch, expectedRevision);
+        settingsController.receive(saved);
+        void applyWallpaper(false, { remote: state.wallpaperType !== 'bing', restoring: true })
+          .catch(reportSettingsError);
+      },
+    });
+  }
+
   function bindEvents() {
+    bindSettingsTransfer();
     engineBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         applyEngine(btn.dataset.engine);
@@ -1731,7 +1790,7 @@
       tab.addEventListener('click', () => {
         state.wallpaperType = tab.dataset.wpType;
         void persistSettings(['wallpaperType']);
-        void applyWallpaper(false);
+        void applyWallpaper(false, { recolor: true });
       });
     });
 
@@ -1743,8 +1802,16 @@
       await applyWallpaper(false, { force: true });
     });
 
+    wallpaperUrlInput.addEventListener('input', () => wallpaperUrlInput.setCustomValidity(''));
     wallpaperUrlInput.addEventListener('change', () => {
-      state.wallpaperUrl = wallpaperUrlInput.value.trim();
+      const value = wallpaperUrlInput.value.trim();
+      const invalid = value && !AuraTransfer.validImage(value);
+      wallpaperUrlInput.setCustomValidity(invalid ? AuraI18n.t('transferBadWallpaper') : '');
+      if (invalid) {
+        wallpaperUrlInput.reportValidity();
+        return;
+      }
+      state.wallpaperUrl = value;
       state.wallpaperType = 'custom';
       applyWallpaper();
     });
@@ -1752,12 +1819,14 @@
     wallpaperFileInput.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
+      e.target.value = '';
       const generation = ++wallpaperGeneration;
       const reader = new FileReader();
       reader.onload = () => {
         if (generation !== wallpaperGeneration) return;
         state.wallpaperUrl = String(reader.result || '');
         state.wallpaperType = 'custom';
+        wallpaperUrlInput.setCustomValidity('');
         wallpaperUrlInput.value = '';
         applyWallpaper();
       };
@@ -2010,6 +2079,11 @@
       const url = normalizeUrl(linkUrlInput.value);
       if (!name || !url) return;
       const icon = currentIconDraft();
+      if (icon.iconType === 'image' && icon.iconValue && !AuraTransfer.validImage(icon.iconValue)) {
+        linkIconUrlInput.setCustomValidity(AuraI18n.t('transferBadIcon'));
+        linkIconUrlInput.reportValidity();
+        return;
+      }
       if (icon.iconType === 'lawnicon' && !hasLawnicon(icon)) return;
 
       const payload = {
@@ -2050,10 +2124,16 @@
   }
 
   async function init() {
-    state = await settingsController.load();
+    try {
+      state = await settingsController.load();
+      applyAppearance(false);
+    } finally {
+      globalThis.AuraThemePreview?.reveal();
+    }
+    const firstRevision = state._auraRevision;
     await AuraI18n.load(state.language);
     applyEngine(state.engine, false);
-    applyAppearance(false);
+    if (firstRevision !== state._auraRevision) applyAppearance(false);
     renderDock();
     renderLauncher();
     if (typeof AuraSpectrum !== 'undefined') {

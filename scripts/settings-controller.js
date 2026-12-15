@@ -26,6 +26,12 @@ const AuraSettings = (() => {
 
     function receive(snapshot) {
       if ((snapshot._auraRevision || 0) < (committed._auraRevision || 0)) return;
+      // Drop only cache writes created before the import. Slider drafts stay local.
+      const expectedImportRevision = committed._auraImportRevision || 0;
+      if ((snapshot._auraImportRevision || 0) !== expectedImportRevision) {
+        pending = filterImportedWallpaper(snapshot, { patch: pending, expectedImportRevision });
+        inFlight = filterImportedWallpaper(snapshot, { patch: inFlight, expectedImportRevision });
+      }
       committed = structuredClone(snapshot);
       render();
     }
@@ -44,7 +50,7 @@ const AuraSettings = (() => {
       let succeeded = false;
       running = (async () => {
         try {
-          const snapshot = await storage.update(inFlight);
+          const snapshot = await storage.update(inFlight, committed._auraImportRevision || 0);
           receive(snapshot);
           inFlight = {};
           render();

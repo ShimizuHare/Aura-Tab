@@ -1598,3 +1598,153 @@ body:has(#settingsSaveNotice) #linkSaveNotice {
   opacity: 0.6;
   cursor: wait;
 }
+
+/* ==========================================================================
+   Settings Transfer Card & Confirmation Dialog
+   ========================================================================== */
+
+.transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.transfer-btn {
+  flex: 1 1 120px;
+  height: 40px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 180ms var(--md-sys-motion-spring-spatial-fast), background-color 180ms ease, border-color 180ms ease;
+}
+
+.transfer-btn:active {
+  transform: scale(0.97);
+}
+
+.transfer-btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.transfer-btn--primary {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+.transfer-btn--tonal {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  border-color: var(--md-sys-color-outline-variant);
+}
+
+.transfer-status {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.transfer-status:empty {
+  display: none;
+}
+
+.transfer-dialog__header {
+  margin-bottom: 16px;
+}
+
+.transfer-dialog__summary {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+
+.transfer-dialog__options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transfer-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  cursor: pointer;
+}
+
+.transfer-option__checkbox {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--md-sys-color-primary);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.transfer-option__checkbox:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.transfer-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.transfer-option__label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface);
+}
+
+.transfer-option__hint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.transfer-dialog__note {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--md-sys-color-surface-container);
+}
+
+.transfer-dialog__note:empty {
+  display: none;
+}
+
+.transfer-dialog__error {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-error-container);
+  background: var(--md-sys-color-error-container);
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.transfer-dialog .md3e-text-btn:focus-visible,
+.transfer-dialog .md3e-filled-btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .transfer-actions {
+    flex-direction: column;
+  }
+
+  .transfer-btn {
+    flex: none;
+    width: 100%;
+  }
+}

@@ -1,0 +1,217 @@
+globalThis.AuraTransferUI = (() => {
+  function save(blob) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'Aura-Tab-Settings-' + new Date().toISOString().slice(0,10) + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+
+  async function checkImages(file) {
+    const images = [file.wallpaper.custom, file.wallpaper.anime];
+    for (const link of file.links || []) if (link.iconType === 'image') images.push(link.iconValue);
+    for (const src of new Set(images)) {
+      if (!src?.startsWith('data:')) continue;
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      if (!img.naturalWidth || !img.naturalHeight) throw new Error('Invalid image');
+    }
+  }
+
+  function bind({ snapshot, commit, loadIcons, download = save }) {
+    const el = name => document.getElementById('transfer' + name);
+    const t = key => AuraI18n.t('transfer' + key);
+    const scrim = el('Scrim'), links = el('Links'), custom = el('Custom'), picker = el('File');
+    const yes = el('Confirm'), cancel = el('Cancel'), error = el('Error');
+    const options = () => ({ links: links.checked, custom: custom.checked });
+    const mode = type => AuraI18n.t('wallpaper' + type[0].toUpperCase() + type.slice(1));
+    const encode = file => new Blob([JSON.stringify(file)], { type: 'application/json' });
+    let session = null;
+    let busy = false;
+    let revealPending = false;
+    let previous = [];
+    function message(e) {
+      if (e.code === 'INVALID_WALLPAPER') return t('BadWallpaper');
+      if (e.code === 'INVALID_ICON') return `${t('BadIcon')} (${e.linkName})`;
+      if (e.code === 'ANIME_UNAVAILABLE') return t('AnimeError');
+      if (e.code === 'ICON_UNAVAILABLE') return AuraI18n.t('lawniconLoadFailed');
+      if (e.code === 'IMPORT_CONFLICT') return t('Conflict');
+      if (/quota|storage|bytes/i.test(e.code + ' ' + e.message)) return t('StorageError');
+      return t('Invalid');
+    }
+    function close() {
+      if (!session || busy) return;
+      const target = el(session.file ? 'Import' : 'Export');
+      session = null;
+      scrim.hidden = true;
+      for (const [node, inert] of previous) node.inert = inert;
+      previous = [];
+      target.focus();
+    }
+    function render() {
+      if (!session || busy) return;
+      const { file, state, version } = session;
+      const wp = file?.wallpaper;
+      el('LinksHint').hidden = !!file || !links.checked;
+      el('CustomHint').hidden = !!file || !custom.checked;
+      yes.disabled = false;
+      error.hidden = true;
+      el('Summary').textContent = '';
+      if (file) {
+        const type = wp.type === 'custom' && !custom.checked ? 'none' : wp.type;
+        const count = file.links ? String(file.links.length) : t('Absent');
+        el('Summary').textContent = 'Aura Tab ' + file.appVersion + ' · ' + mode(type) + ' · ' + t('Links') + ' ' + count;
+        const detail = wp.type === 'anime' ? t('RestoreAnime')
+          : wp.type === 'custom' && !custom.checked ? t('Plain') : '';
+        el('Note').textContent = [t('Overwrite'), detail].filter(Boolean).join(' ');
+      } else {
+        el('Note').textContent = state.wallpaperType === 'anime' ? t('Anime') : '';
+        try {
+          const blob = encode(AuraTransfer.create(state, options(), version));
+          if (blob.size > AuraTransfer.maxBytes) throw new Error('quota');
+          el('Summary').textContent = mode(state.wallpaperType) + ' · ' + (blob.size / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' KiB';
+        } catch (e) {
+          yes.disabled = true;
+          error.textContent = message(e);
+          error.hidden = false;
+        }
+      }
+    }
+    function refreshExport(next) {
+      const before = session.state;
+      if (before._auraRevision === next._auraRevision &&
+          before.animeWallpaperUrl === next.animeWallpaperUrl) return false;
+      // A previous opt-in does not cover a newly supplied private resource.
+      if (before.wallpaperUrl !== next.wallpaperUrl) custom.checked = false;
+      if (JSON.stringify(before.links) !== JSON.stringify(next.links)) links.checked = false;
+      custom.disabled = !next.wallpaperUrl;
+      custom.parentElement.hidden = custom.disabled;
+      session.state = structuredClone(next);
+      render();
+      if (!yes.disabled && before._auraRevision !== next._auraRevision) {
+        error.textContent = t('Review');
+        error.hidden = false;
+      }
+      return true;
+    }
+
+    async function open(input) {
+      if (session || busy) return;
+      revealPending = false;
+      busy = true;
+      el('Status').textContent = '';
+      try {
+        if (input && input.size > AuraTransfer.maxBytes) throw new Error('quota');
+        const file = input ? AuraTransfer.parse(await input.text()) : null;
+        if (file) await checkImages(file);
+        const state = structuredClone(await snapshot());
+        const version = globalThis.chrome?.runtime?.getManifest?.().version ||
+          (await (await fetch('manifest.json')).json()).version;
+        session = { state, file, version };
+        el('Title').textContent = yes.textContent = t(file ? 'Import' : 'Export');
+        el('LinksLabel').textContent = t(file ? 'RestoreLinks' : 'IncludeLinks');
+        el('CustomLabel').textContent = t(file ? 'RestoreCustom' : 'IncludeCustom');
+        el('LinksHint').textContent = t('LinksHint');
+        el('CustomHint').textContent = t('CustomHint');
+        links.disabled = !!file && !file.links;
+        // The custom image is independent of the saved background mode.
+        custom.disabled = !(file ? file.wallpaper.custom : state.wallpaperUrl);
+        custom.parentElement.hidden = custom.disabled;
+        links.checked = !links.disabled;
+        custom.checked = !custom.disabled;
+        previous = Array.from(document.body.children)
+          .filter(n => n !== scrim && !n.contains(scrim) && n.tagName !== 'SCRIPT' && n.id !== 'auraCursor')
+          .map(n => [n, n.inert]);
+        for (const [node] of previous) node.inert = true;
+        scrim.hidden = false;
+        cancel.focus();
+      } catch (e) {
+        el('Status').textContent = message(e);
+      } finally {
+        busy = false;
+        render();
+        if (revealPending) await wallpaperReady();
+      }
+    }
+    el('Export').addEventListener('click', () => open(null));
+    el('Import').addEventListener('click', () => { if (!busy && !session) picker.click(); });
+    picker.addEventListener('change', () => {
+      const file = picker.files?.[0];
+      picker.value = '';
+      if (file) return open(file);
+    });
+    links.addEventListener('change', render);
+    custom.addEventListener('change', render);
+    cancel.addEventListener('click', close);
+    scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
+    document.addEventListener('keydown', e => {
+      if (!session || e.isComposing || e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      close();
+    }, true);
+    yes.addEventListener('click', async () => {
+      if (!session || busy || yes.disabled) return;
+      const { state, file, version } = session;
+      const selected = options();
+      busy = true;
+      yes.disabled = cancel.disabled = true;
+      const disabled = [links.disabled, custom.disabled];
+      links.disabled = custom.disabled = true;
+      let done = false;
+      let latest;
+      try {
+        if (file) {
+          const patch = await AuraTransfer.restore(file, selected, loadIcons);
+          await commit(patch, state._auraRevision);
+          el('Status').textContent = t('Done');
+        } else {
+          const data = AuraTransfer.create(state, selected, version);
+          await checkImages(data);
+          // Check after the asynchronous image decoding, immediately before download.
+          latest = await snapshot();
+          if (latest._auraRevision !== state._auraRevision ||
+              latest.animeWallpaperUrl !== state.animeWallpaperUrl) return;
+          download(encode(data));
+        }
+        done = true;
+      } catch (e) {
+        error.textContent = message(e);
+        error.hidden = false;
+      } finally {
+        busy = false;
+        yes.disabled = cancel.disabled = false;
+        [links.disabled, custom.disabled] = disabled;
+        if (done) close();
+        else {
+          if (latest) refreshExport(latest);
+          cancel.focus();
+          if (revealPending) await wallpaperReady();
+        }
+      }
+    });
+    // A wallpaper may finish decoding while the export dialog is already open.
+    async function wallpaperReady() {
+      if (busy) {
+        revealPending = true;
+        return;
+      }
+      revealPending = false;
+      const target = session;
+      if (!target || target.file || target.state.wallpaperType !== 'anime' ||
+          target.state.animeWallpaperUrl) return;
+      try {
+        const next = await snapshot();
+        if (target === session && !busy && !target.state.animeWallpaperUrl) refreshExport(next);
+      } catch (e) {
+        if (target === session && !busy) {
+          error.textContent = message(e);
+          error.hidden = false;
+        }
+      }
+    }
+    return wallpaperReady;
+  }
+  return { bind };
+})();
