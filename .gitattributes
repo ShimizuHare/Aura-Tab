@@ -1,0 +1,25 @@
+# Consistent line endings for extension sources on Windows and Unix.
+* text=auto
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.svg text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+
+# Preserve binary resources byte for byte.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff2 binary
+
+# Only extension files, documentation and licenses belong in an archive.
+.gitattributes export-ignore
+.gitignore export-ignore
+/tests export-ignore
+/md3e-chromeos-newtab-new export-ignore

@@ -1,0 +1,30 @@
+# Keep the extension-only branch free of tests and nested source copies.
+/tests/
+*.test.js
+/md3e-chromeos-newtab-new/
+/md3e-chromeos-newtab/
+/Aura Tab/
+
+# Local builds, packaged extensions and signing keys
+/dist/
+/build/
+*.zip
+*.crx
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+
+# Development tools and local files
+node_modules/
+coverage/
+*.log
+*.tmp
+*.swp
+*~
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
