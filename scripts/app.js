@@ -31,6 +31,7 @@
   let state = null;
   let launcherOpen = false;
   let contextTarget = null;
+  let contextTrigger = null;
   let editingId = null;
   let editingOriginal = null;
   let linkSubmitting = false;
@@ -94,7 +95,7 @@
   let wpFadeTimer = null;
   let currentWpSrc = '';
   let wallpaperGeneration = 0;
-  let notifyWallpaperReady;
+  let transferUI;
 
   // Settings Window
   const settingsWindow = $('settingsWindow');
@@ -198,7 +199,13 @@
       notice.id = noticeId;
       notice.className = 'settings-save-notice';
       notice.setAttribute('role', 'alert');
-      document.body.appendChild(notice);
+    }
+    // Form retry/overwrite actions must remain reachable in the modal's Tab cycle.
+    const inEditor = operation?.type === 'edit' || operation?.type === 'add';
+    const host = inEditor ? linkDialogScrim : document.body;
+    if (notice.parentElement !== host) {
+      notice.inert = false;
+      host.appendChild(notice);
     }
     const text = document.createElement('span');
     const conflict = error.code === 'LINK_CONFLICT';
@@ -646,7 +653,7 @@
           activeWpSlot = nextSlot;
           nextImg.classList.add('is-visible');
           prevImg.classList.remove('is-visible');
-          if (state.wallpaperType === 'anime' && nextImg.naturalWidth > 0) void notifyWallpaperReady?.();
+          if (state.wallpaperType === 'anime' && nextImg.naturalWidth > 0) void transferUI?.wallpaperReady();
         };
 
         nextImg.onload = reveal;
@@ -780,7 +787,7 @@
 
       a.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        openContextMenu(e.clientX, e.clientY, link.id);
+        openContextMenu(e.clientX, e.clientY, link.id, a);
       });
 
       dockItems.appendChild(a);
@@ -826,7 +833,7 @@
         e.preventDefault();
         e.stopPropagation();
         const rect = moreBtn.getBoundingClientRect();
-        openContextMenu(rect.left, rect.bottom + 4, link.id);
+        openContextMenu(rect.left, rect.bottom + 4, link.id, moreBtn);
       });
 
       const iconWrap = document.createElement('div');
@@ -849,7 +856,7 @@
 
       tile.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        openContextMenu(e.clientX, e.clientY, link.id);
+        openContextMenu(e.clientX, e.clientY, link.id, tile);
       });
 
       launcherGrid.appendChild(tile);
@@ -882,7 +889,8 @@
   }
 
   function toggleLauncher(force, { restoreFocus = true, keepCalendar = false } = {}) {
-    if (force === undefined && launcherOpen && panelOrder.at(-1) !== launcherSheet) {
+    // During settings preview the Dock button closes the launcher in one click.
+    if (force === undefined && launcherOpen && !settingsVisible() && panelOrder.at(-1) !== launcherSheet) {
       setPanelFront(launcherSheet);
       launcherFilterInput.focus({ preventScroll: true });
       return;
@@ -918,9 +926,10 @@
   }
 
   // Draggable & Resizable ChromeOS Settings Window with 3D Tilt & Parallax
+  let cancelSettingsGesture;
   function initWindowDragAndResize() {
-    let dragging = false;
-    let resizing = false;
+    let owner = null;
+    let pointerId = null;
     let startX = 0;
     let startY = 0;
     let origLeft = 0;
@@ -967,9 +976,37 @@
       settingsWindowBody.querySelectorAll('.settings-card').forEach((c) => { c.style.transform = ''; });
     }
 
+    function startGesture(control, e) {
+      if (owner || e.button !== 0 || !settingsVisible()) return false;
+      control.setPointerCapture(e.pointerId);
+      owner = control;
+      pointerId = e.pointerId;
+      return true;
+    }
+
+    function finishGesture() {
+      if (!owner) return;
+      const control = owner, id = pointerId;
+      owner = null;
+      pointerId = null;
+      clearTimeout(settleTimer);
+      if (control === settingsTitleBar) resetDragEffects();
+      if (control.hasPointerCapture(id)) control.releasePointerCapture(id);
+    }
+
+    cancelSettingsGesture = finishGesture;
+    window.addEventListener('blur', finishGesture);
+    for (const control of [settingsTitleBar, ...settingsResizeHandles]) {
+      const end = e => {
+        if (owner === control && e.pointerId === pointerId) finishGesture();
+      };
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        control.addEventListener(type, end);
+      }
+    }
+
     settingsTitleBar.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('#settingsCloseBtn')) return;
-      dragging = true;
+      if (e.target.closest('#settingsCloseBtn') || !startGesture(settingsTitleBar, e)) return;
       const rect = settingsWindow.getBoundingClientRect();
       startX = e.clientX;
       startY = e.clientY;
@@ -978,11 +1015,10 @@
       origLeft = rect.left;
       origTop = rect.top;
       settingsWindow.classList.add('is-dragging');
-      settingsTitleBar.setPointerCapture(e.pointerId);
     });
 
     settingsTitleBar.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
+      if (owner !== settingsTitleBar || e.pointerId !== pointerId) return;
       const maxL = window.innerWidth - settingsWindow.offsetWidth - 8;
       const maxT = window.innerHeight - settingsWindow.offsetHeight - 8;
       settingsWindow.style.left = `${Math.max(8, Math.min(maxL, origLeft + (e.clientX - startX)))}px`;
@@ -996,16 +1032,8 @@
       applyDragEffects(vx, vy);
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
-        if (dragging) applyDragEffects(0, 0);
+        if (owner === settingsTitleBar) applyDragEffects(0, 0);
       }, 90);
-    });
-
-    settingsTitleBar.addEventListener('pointerup', (e) => {
-      if (!dragging) return;
-      dragging = false;
-      clearTimeout(settleTimer);
-      resetDragEffects();
-      settingsTitleBar.releasePointerCapture(e.pointerId);
     });
 
     let resizeDir = '';
@@ -1045,7 +1073,7 @@
     settingsResizeHandles.forEach((handle) => {
       handle.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        resizing = true;
+        if (!startGesture(handle, e)) return;
         resizeDir = handle.dataset.resize || 'se';
         const rect = settingsWindow.getBoundingClientRect();
         startX = e.clientX;
@@ -1054,11 +1082,10 @@
         origTop = rect.top;
         origW = rect.width;
         origH = rect.height;
-        handle.setPointerCapture(e.pointerId);
       });
 
       handle.addEventListener('pointermove', (e) => {
-        if (!resizing) return;
+        if (owner !== handle || e.pointerId !== pointerId) return;
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
 
@@ -1091,12 +1118,6 @@
         settingsWindow.style.width = `${nextW}px`;
         settingsWindow.style.height = `${nextH}px`;
         updateSettingsScrollbar();
-      });
-
-      handle.addEventListener('pointerup', (e) => {
-        if (!resizing) return;
-        resizing = false;
-        handle.releasePointerCapture(e.pointerId);
       });
     });
   }
@@ -1170,6 +1191,8 @@
 
   function closeSettingsWindow() {
     if (settingsWindow.hidden || settingsWindow.classList.contains('is-closing')) return;
+    transferUI.cancelOpening();
+    cancelSettingsGesture?.();
     settingsWindow.classList.add('is-closing');
     setPanelFront(settingsWindow, false);
     focusFrontPanel(launcherToggleBtn);
@@ -1180,10 +1203,11 @@
     }, 240);
   }
 
-  function openContextMenu(x, y, linkId) {
+  function openContextMenu(x, y, linkId, trigger) {
     const link = state.links.find((l) => l.id === linkId);
     if (!link) return closeContextMenu();
     contextTarget = structuredClone(link);
+    contextTrigger = trigger;
 
     ctxPinIcon.textContent = link.pinned ? 'keep_off' : 'keep';
     ctxPinLabel.textContent = link.pinned
@@ -1198,6 +1222,7 @@
   function closeContextMenu() {
     itemContextMenu.hidden = true;
     contextTarget = null;
+    contextTrigger = null;
   }
 
   const LAWNICON_BATCH = 120;
@@ -1355,7 +1380,9 @@
     updateDialogPreview();
   }
 
-  function openLinkDialog(link = null) {
+  function openLinkDialog(link = null, trigger = document.activeElement) {
+    transferUI.cancelOpening();
+    cancelSettingsGesture?.();
     cancelIconRead();
     editingId = link ? link.id : null;
     editingOriginal = link ? structuredClone(link) : null;
@@ -1378,20 +1405,19 @@
     setIconTypeTab(draftIconType);
     renderMaterialPicker();
 
-    linkDialogScrim.hidden = false;
-    setTimeout(() => linkNameInput.focus(), 60);
+    AuraModal.open(linkDialogScrim, linkNameInput, trigger, () => focusFrontPanel(launcherToggleBtn));
   }
 
   function closeLinkDialog() {
     linkDialogSession++;
     cancelIconRead();
-    linkDialogScrim.hidden = true;
     if (failedLinkOperation?.type === 'edit' || failedLinkOperation?.type === 'add') {
       failedLinkOperation = null;
     }
     $('linkSaveNotice')?.remove();
     editingId = null;
     editingOriginal = null;
+    AuraModal.close(linkDialogScrim);
   }
 
   function invalidateSuggestions() {
@@ -1527,7 +1553,7 @@
   }
 
   function bindSettingsTransfer() {
-    notifyWallpaperReady = AuraTransferUI.bind({
+    transferUI = AuraTransferUI.bind({
       async snapshot() {
         if (!await settingsController.flush()) throw new Error('Storage pending');
         const stored = await AuraStorage.load();
@@ -1644,7 +1670,7 @@
     settingsWindow.addEventListener('pointerdown', activateSettings, true);
     settingsWindow.addEventListener('focusin', activateSettings);
     settingsCloseBtn.addEventListener('click', closeSettingsWindow);
-    addLinkBtn.addEventListener('click', () => openLinkDialog(null));
+    addLinkBtn.addEventListener('click', () => openLinkDialog(null, addLinkBtn));
 
     seedSwatches.forEach((el) => {
       el.addEventListener('click', () => {
@@ -1909,12 +1935,6 @@
       });
     });
 
-    document.addEventListener('click', (e) => {
-      if (!dateFormatMenu.hidden && !e.target.closest('#dateFormatDropdown')) {
-        closeDateFormatMenu();
-      }
-    });
-
     mediaShelfWidthRange.addEventListener('input', () => {
       state.mediaShelfWidth = Number(mediaShelfWidthRange.value);
       rootEl.style.setProperty('--media-shelf-width', `${state.mediaShelfWidth}px`);
@@ -1990,18 +2010,25 @@
       if (action === 'pin') {
         void commitLink({ type: 'pin', id: link.id, pinned: !link.pinned });
       } else if (action === 'edit') {
-        openLinkDialog(link);
+        openLinkDialog(link, contextTrigger);
       } else if (action === 'delete') {
         void commitLink({ type: 'delete', id: link.id, expected: structuredClone(link) });
       }
       closeContextMenu();
     });
 
-    document.addEventListener('click', (e) => {
-      if (!itemContextMenu.hidden && !e.target.closest('#itemContextMenu') && !e.target.closest('.launcher-tile__more')) {
-        closeContextMenu();
-      }
-    });
+    // Capture before shelf controls stop propagation. Keep the original path
+    // so a menu item can still run even if its handler replaces the target.
+    function dismissOutsideMenus(e) {
+      if (itemContextMenu.hidden && dateFormatMenu.hidden) return;
+      const path = e.composedPath();
+      if (!itemContextMenu.hidden && !path.includes(itemContextMenu)) closeContextMenu();
+      if (!dateFormatMenu.hidden && !path.includes(dateFormatDropdown) &&
+          !path.includes(dateFormatBtn) && !path.includes(dateFormatMenu)) closeDateFormatMenu();
+    }
+    document.addEventListener('pointerdown', dismissOutsideMenus, true);
+    document.addEventListener('click', dismissOutsideMenus, true);
+    document.addEventListener('contextmenu', dismissOutsideMenus, true);
 
     iconTypeTabs.forEach((tab) => {
       tab.addEventListener('click', () => setIconTypeTab(tab.dataset.iconType));

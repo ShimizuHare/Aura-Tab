@@ -1625,6 +1625,10 @@ body:has(#settingsSaveNotice) #linkSaveNotice {
   transform: scale(0.97);
 }
 
+/* Keep the Dock ring on the icon surface, outside the tooltip's layout. */
+.dock-item:focus-visible { outline: none; }
+.dock-item:focus-visible .dock-item__surface,
+.dock-launcher-btn:focus-visible,
 .transfer-btn:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;

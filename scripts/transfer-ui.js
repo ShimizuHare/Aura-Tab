@@ -28,9 +28,10 @@ globalThis.AuraTransferUI = (() => {
     const mode = type => AuraI18n.t('wallpaper' + type[0].toUpperCase() + type.slice(1));
     const encode = file => new Blob([JSON.stringify(file)], { type: 'application/json' });
     let session = null;
+    let generation = 0;
+    let pickerGeneration = null;
     let busy = false;
     let revealPending = false;
-    let previous = [];
     function message(e) {
       if (e.code === 'INVALID_WALLPAPER') return t('BadWallpaper');
       if (e.code === 'INVALID_ICON') return `${t('BadIcon')} (${e.linkName})`;
@@ -42,12 +43,8 @@ globalThis.AuraTransferUI = (() => {
     }
     function close() {
       if (!session || busy) return;
-      const target = el(session.file ? 'Import' : 'Export');
       session = null;
-      scrim.hidden = true;
-      for (const [node, inert] of previous) node.inert = inert;
-      previous = [];
-      target.focus();
+      AuraModal.close(scrim);
     }
     function render() {
       if (!session || busy) return;
@@ -96,18 +93,32 @@ globalThis.AuraTransferUI = (() => {
       return true;
     }
 
+    // Closing the owner invalidates only pending previews, never a confirmed write.
+    function cancelOpening() {
+      if (session) return;
+      ++generation;
+      pickerGeneration = null;
+      busy = false;
+      revealPending = false;
+    }
+
     async function open(input) {
       if (session || busy) return;
+      const request = ++generation;
       revealPending = false;
       busy = true;
       el('Status').textContent = '';
       try {
         if (input && input.size > AuraTransfer.maxBytes) throw new Error('quota');
-        const file = input ? AuraTransfer.parse(await input.text()) : null;
+        const text = input ? await input.text() : null;
+        if (request !== generation) return;
+        const file = input ? AuraTransfer.parse(text) : null;
         if (file) await checkImages(file);
+        if (request !== generation) return;
         const state = structuredClone(await snapshot());
         const version = globalThis.chrome?.runtime?.getManifest?.().version ||
           (await (await fetch('manifest.json')).json()).version;
+        if (request !== generation) return;
         session = { state, file, version };
         el('Title').textContent = yes.textContent = t(file ? 'Import' : 'Export');
         el('LinksLabel').textContent = t(file ? 'RestoreLinks' : 'IncludeLinks');
@@ -120,26 +131,29 @@ globalThis.AuraTransferUI = (() => {
         custom.parentElement.hidden = custom.disabled;
         links.checked = !links.disabled;
         custom.checked = !custom.disabled;
-        previous = Array.from(document.body.children)
-          .filter(n => n !== scrim && !n.contains(scrim) && n.tagName !== 'SCRIPT' && n.id !== 'auraCursor')
-          .map(n => [n, n.inert]);
-        for (const [node] of previous) node.inert = true;
-        scrim.hidden = false;
-        cancel.focus();
+        AuraModal.open(scrim, cancel, el(file ? 'Import' : 'Export'));
       } catch (e) {
-        el('Status').textContent = message(e);
+        if (request === generation) el('Status').textContent = message(e);
       } finally {
-        busy = false;
-        render();
-        if (revealPending) await wallpaperReady();
+        if (request === generation) {
+          busy = false;
+          render();
+          if (revealPending) await wallpaperReady();
+        }
       }
     }
     el('Export').addEventListener('click', () => open(null));
-    el('Import').addEventListener('click', () => { if (!busy && !session) picker.click(); });
+    el('Import').addEventListener('click', () => {
+      if (busy || session) return;
+      pickerGeneration = generation;
+      picker.click();
+    });
     picker.addEventListener('change', () => {
       const file = picker.files?.[0];
       picker.value = '';
-      if (file) return open(file);
+      const current = pickerGeneration === generation;
+      pickerGeneration = null;
+      if (current && file) return open(file);
     });
     links.addEventListener('change', render);
     custom.addEventListener('change', render);
@@ -211,7 +225,7 @@ globalThis.AuraTransferUI = (() => {
         }
       }
     }
-    return wallpaperReady;
+    return { wallpaperReady, cancelOpening };
   }
   return { bind };
 })();

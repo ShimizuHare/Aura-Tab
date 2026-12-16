@@ -729,6 +729,9 @@ const AuraInfoShelf = (() => {
       if (path.includes($('infoShelfWrap'))) return;
       // The Dock button handles its own toggle or raise before the click bubbles.
       if (path.includes($('launcherToggleBtn'))) return;
+      // The scrim stays in the event path even when its button just closed it.
+      if (path.includes($('transferScrim')) || path.includes($('linkDialogScrim')) ||
+          path.includes($('itemContextMenu')) || path.includes($('linkSaveNotice'))) return;
       closePopover({ keepCalendar: path.includes($('settingsWindow')) || path.includes($('launcherSheet')) });
     });
 
