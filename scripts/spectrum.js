@@ -15,6 +15,14 @@ const AuraSpectrum = (() => {
   let statusCallback = null;
   let spectrumOpacity = 0.42;
   let spectrumRadius = 8;
+  let paletteDirty = true;
+  let gradient = null;
+  let gradientWidth = 0;
+  let gradientHeight = 0;
+
+  function invalidatePalette() {
+    paletteDirty = true;
+  }
 
   function ensureCanvas() {
     if (!canvas) {
@@ -32,6 +40,7 @@ const AuraSpectrum = (() => {
     canvas.width = Math.floor(window.innerWidth * dpr);
     canvas.height = Math.floor(window.innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    invalidatePalette();
   }
 
   function notifyStatus() {
@@ -57,21 +66,25 @@ const AuraSpectrum = (() => {
 
     analyser.getByteFrequencyData(dataArray);
 
-    const styles = getComputedStyle(document.documentElement);
-    const primary = styles.getPropertyValue('--md-sys-color-primary').trim() || '#1a73e8';
-    const tertiary = styles.getPropertyValue('--md-sys-color-tertiary').trim() || '#6b5778';
-
     const barCount = 48;
     const step = w / barCount;
     const barW = Math.max(4, step * 0.62);
     const maxBarH = Math.min(h * 0.34, 240);
 
-    const grad = ctx.createLinearGradient(0, h, w, h - maxBarH);
-    grad.addColorStop(0, primary);
-    grad.addColorStop(1, tertiary);
+    if (paletteDirty || !gradient || gradientWidth !== w || gradientHeight !== h) {
+      const styles = getComputedStyle(document.documentElement);
+      const primary = styles.getPropertyValue('--md-sys-color-primary').trim() || '#1a73e8';
+      const tertiary = styles.getPropertyValue('--md-sys-color-tertiary').trim() || '#6b5778';
+      gradient = ctx.createLinearGradient(0, h, w, h - maxBarH);
+      gradient.addColorStop(0, primary);
+      gradient.addColorStop(1, tertiary);
+      gradientWidth = w;
+      gradientHeight = h;
+      paletteDirty = false;
+    }
 
     ctx.save();
-    ctx.fillStyle = grad;
+    ctx.fillStyle = gradient;
     ctx.globalAlpha = spectrumOpacity;
 
     const minBin = 1;
@@ -203,6 +216,13 @@ const AuraSpectrum = (() => {
   }
 
   window.addEventListener('resize', resizeCanvas);
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', invalidatePalette);
+  // Theme and generated Monet tokens are written onto the root element.
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(invalidatePalette).observe(document.documentElement, {
+      attributes: true, attributeFilter: ['data-theme', 'data-seed', 'style', 'class'],
+    });
+  }
 
   function setOptions({ opacity, radius } = {}) {
     if (typeof opacity === 'number') spectrumOpacity = Math.max(0.05, Math.min(1, opacity / 100));
@@ -215,5 +235,6 @@ const AuraSpectrum = (() => {
     isActive,
     setOnStatusChange,
     setOptions,
+    invalidatePalette,
   };
 })();

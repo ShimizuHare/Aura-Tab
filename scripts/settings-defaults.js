@@ -14,16 +14,24 @@ const DEFAULT_LINKS = [
 
 const DEFAULT_STATE = {
   engine: 'google', theme: 'auto', seed: 'pixel-blue', customAccent: '', monetEnabled: false,
-  logoSize: 46, pageScale: 100, glassBlur: 28, glassOpacity: 78,
+  logoSize: 46, shortcutIconSize: 26, pageScale: 100, glassBlur: 28, glassOpacity: 78,
   drag3dTilt: true, dragParallax: true, dragEffectIntensity: 1.0,
   musicSpectrum: false, searchSuggestionsEnabled: true, spectrumOpacity: 42,
   spectrumRadius: 8, mediaShowLyrics: true, mediaShelfShowLyrics: true,
   mediaShelfWidth: 230, shelfPushDock: true, cursorTheme: 'auto', cursorSize: 32,
-  cursorPhysics: true, linkTarget: 'self', wallpaperType: 'none', wallpaperUrl: '',
+  cursorPhysics: true, linkTarget: 'self',
+  dockPosition: 'center', wallpaperType: 'none', wallpaperUrl: '',
   bingWallpaperUrl: '', bingWallpaperTitle: '', bingWallpaperDate: '', animeWallpaperUrl: '',
   wallpaperBlur: 0, wallpaperDim: 16, timeFormat: '24h', showSeconds: false,
   calendarJapaneseEra: false, dateFormat: 'compact', calShowCnFestivals: true,
   calShowCnHolidays: true, calShowSolarTerms: true, calShowJpHolidays: false,
+  onboardingAccepted: false,
+  calendarUseGoogleIframe: false,
+  expGoogleKeep: false,
+  expDebugOnboarding: false,
+  mediaShelfShowPrev: false,
+  mediaShelfShowPlay: false,
+  mediaShelfShowNext: false,
   language: 'zh-CN', links: DEFAULT_LINKS,
 };
 

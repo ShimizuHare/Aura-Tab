@@ -7,7 +7,8 @@
   <script src="scripts/monet.js"></script>
   <script src="scripts/theme-startup.js"></script>
 
-  <!-- Google Sans, Noto Sans, Noto Sans SC/TC/JP & Material Symbols Rounded Variable Icon Pack -->
+  <!-- Keep external font requests dormant until the local welcome screen is accepted. -->
+  <template id="webFonts">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -19,6 +20,7 @@
     rel="stylesheet"
   />
 
+  </template>
   <link rel="stylesheet" href="styles/md3e-tokens.css" />
   <link rel="stylesheet" href="styles/main.css" />
 </head>
@@ -272,6 +274,20 @@
             </span>
           </span>
         </button>
+        <div class="media-shelf__controls" id="mediaShelfControls" hidden>
+          <button type="button" class="media-shelf__ctrl-btn" id="shelfMediaPrevBtn" aria-label="Previous" hidden>
+            <md-ripple></md-ripple>
+            <md-icon>skip_previous</md-icon>
+          </button>
+          <button type="button" class="media-shelf__ctrl-btn" id="shelfMediaPlayBtn" aria-label="Play/Pause" hidden>
+            <md-ripple></md-ripple>
+            <md-icon id="shelfMediaPlayIcon">pause</md-icon>
+          </button>
+          <button type="button" class="media-shelf__ctrl-btn" id="shelfMediaNextBtn" aria-label="Next" hidden>
+            <md-ripple></md-ripple>
+            <md-icon>skip_next</md-icon>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -287,19 +303,31 @@
 
       <!-- Fixed-Size Calendar Popover -->
       <div class="info-popover info-popover--calendar" id="calendarPopover" hidden>
-        <div class="cal-pop__header">
-          <span class="cal-pop__month" id="calPopMonth">2026年 12月</span>
-          <div class="cal-pop__nav">
-            <button type="button" class="cal-nav-btn" id="calTodayBtn" title="Today"><md-icon>today</md-icon></button>
-            <button type="button" class="cal-nav-btn" id="calPrevBtn"><md-icon>chevron_left</md-icon></button>
-            <button type="button" class="cal-nav-btn" id="calNextBtn"><md-icon>chevron_right</md-icon></button>
+        <div id="calBuiltinView">
+          <div class="cal-pop__header">
+            <span class="cal-pop__month" id="calPopMonth">2026年 12月</span>
+            <div class="cal-pop__nav">
+              <button type="button" class="cal-nav-btn" id="calTodayBtn" title="Today"><md-icon>today</md-icon></button>
+              <button type="button" class="cal-nav-btn" id="calPrevBtn"><md-icon>chevron_left</md-icon></button>
+              <button type="button" class="cal-nav-btn" id="calNextBtn"><md-icon>chevron_right</md-icon></button>
+            </div>
           </div>
+          <div class="cal-pop__weekdays" id="calWeekdays"></div>
+          <div class="cal-pop__viewport">
+            <div class="cal-pop__grid" id="calGrid"></div>
+          </div>
+          <div class="cal-pop__footer" id="calDayDetail"></div>
         </div>
-        <div class="cal-pop__weekdays" id="calWeekdays"></div>
-        <div class="cal-pop__viewport">
-          <div class="cal-pop__grid" id="calGrid"></div>
+        <div class="cal-iframe-view" id="calIframeView" hidden>
+          <div class="cal-iframe-bar">
+            <span class="info-popover__eyebrow">Google Calendar</span>
+            <a class="cal-iframe-ext" href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener noreferrer">
+              <span data-i18n="calOpenExternal">在新标签页打开</span>
+              <md-icon>open_in_new</md-icon>
+            </a>
+          </div>
+          <iframe id="googleCalendarIframe" class="gcal-iframe" title="Google Calendar" loading="lazy"></iframe>
         </div>
-        <div class="cal-pop__footer" id="calDayDetail"></div>
       </div>
 
       <!-- Info Shelf Pill -->
@@ -321,8 +349,9 @@
 
   <!-- ChromeOS-Style Draggable & Resizable Settings Window -->
   <section
-    class="chromeos-window"
+    class="chromeos-window settings-window is-two-pane"
     id="settingsWindow"
+    data-settings-view="nav"
     role="dialog"
     tabindex="-1"
     aria-labelledby="settingsWindowTitle"
@@ -330,6 +359,10 @@
   >
     <header class="chromeos-window__titlebar" id="settingsTitleBar">
       <div class="chromeos-window__title-group">
+        <button type="button" class="chromeos-window__back" id="settingsBackBtn" aria-label="Back" hidden>
+          <md-ripple></md-ripple>
+          <md-icon>arrow_back</md-icon>
+        </button>
         <md-icon class="chromeos-window__icon">settings</md-icon>
         <h2 class="chromeos-window__title" id="settingsWindowTitle" data-i18n="settingsTitle">设置</h2>
       </div>
@@ -339,328 +372,503 @@
       </button>
     </header>
 
-    <div class="chromeos-window__body" id="settingsWindowBody">
-      <!-- Appearance, Accent, Logo Size, Page Scale, Frosted Glass & Drag Effects -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="settingsSectionAppearance">外观与强调色</h3>
+    <div class="settings-layout">
+      <nav class="settings-nav" id="settingsNav" aria-label="Settings Categories">
+        <button type="button" class="settings-nav__item is-active" data-settings-nav="appearance">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">palette</md-icon>
+          <span class="settings-nav__label" data-i18n="navAppearance">外观与主题</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="wallpaper">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">wallpaper</md-icon>
+          <span class="settings-nav__label" data-i18n="navWallpaper">背景壁纸</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="dock">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">apps</md-icon>
+          <span class="settings-nav__label" data-i18n="navDock">搜索与快捷方式</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="media">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">music_note</md-icon>
+          <span class="settings-nav__label" data-i18n="navMedia">媒体控制</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="calendar">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">calendar_month</md-icon>
+          <span class="settings-nav__label" data-i18n="navCalendar">日历与时间</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="cursor">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">arrow_selector_tool</md-icon>
+          <span class="settings-nav__label" data-i18n="navCursor">鼠标指针</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="experimental">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">science</md-icon>
+          <span class="settings-nav__label" data-i18n="navExperimental">实验性功能</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="language">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">translate</md-icon>
+          <span class="settings-nav__label" data-i18n="navLanguage">语言 / Language</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="backup">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">backup</md-icon>
+          <span class="settings-nav__label" data-i18n="navBackup">备份与恢复</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+      </nav>
 
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsThemeMode">主题模式</span>
-          <div class="mode-pills" id="modePills">
-            <button type="button" class="mode-pill is-active" data-mode="auto" data-i18n="modeAuto">跟随系统</button>
-            <button type="button" class="mode-pill" data-mode="light" data-i18n="modeLight">浅色</button>
-            <button type="button" class="mode-pill" data-mode="dark" data-i18n="modeDark">深色</button>
-          </div>
-        </div>
+      <div class="chromeos-window__body settings-detail" id="settingsWindowBody">
+        <!-- Page 1: Appearance & Theme -->
+        <div class="settings-page" data-settings-page="appearance">
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionAppearance">外观与强调色</h3>
 
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsAccentPreset">预设色卡</span>
-          <div class="seed-swatches" id="seedSwatches">
-            <button type="button" class="seed-swatch is-active" data-seed="pixel-blue" style="--swatch: #1a73e8"></button>
-            <button type="button" class="seed-swatch" data-seed="sage-green" style="--swatch: #2e6f40"></button>
-            <button type="button" class="seed-swatch" data-seed="terracotta" style="--swatch: #b3472a"></button>
-            <button type="button" class="seed-swatch" data-seed="lavender" style="--swatch: #6750a4"></button>
-            <button type="button" class="seed-swatch" data-seed="monochrome" style="--swatch: #444746"></button>
-          </div>
-        </div>
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsThemeMode">色彩模式</span>
+              <div class="mode-pills" id="modePills">
+                <button type="button" class="mode-pill is-active" data-mode="auto" data-i18n="modeAuto">自动</button>
+                <button type="button" class="mode-pill" data-mode="light" data-i18n="modeLight">浅色</button>
+                <button type="button" class="mode-pill" data-mode="dark" data-i18n="modeDark">深色</button>
+              </div>
+            </div>
 
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsCustomAccent">自定义强调色</span>
-          <div class="custom-color-wrap">
-            <input type="color" class="color-well" id="customAccentPicker" value="#1a73e8" />
-            <span class="color-hex-label" id="customAccentHex">#1A73E8</span>
-          </div>
-        </div>
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsAccentPreset">主题强调色</span>
+              <div class="seed-swatches">
+                <button type="button" class="seed-swatch is-active" data-seed="pixel-blue" style="--swatch: #1a73e8" title="Pixel Blue"></button>
+                <button type="button" class="seed-swatch" data-seed="sage-green" style="--swatch: #1e8e3e" title="Sage Green"></button>
+                <button type="button" class="seed-swatch" data-seed="lavender" style="--swatch: #6750a4" title="Lavender"></button>
+                <button type="button" class="seed-swatch" data-seed="monochrome" style="--swatch: #444746" title="Monochrome"></button>
+                <button type="button" class="seed-swatch" data-seed="violet-iris" style="--swatch: #5b46c4" title="Iris Violet"></button>
+                <button type="button" class="seed-swatch" data-seed="terracotta" style="--swatch: #b3261e" title="Terracotta"></button>
+                <button type="button" class="seed-swatch" data-seed="ochre-amber" style="--swatch: #e37400" title="Amber"></button>
+                <input type="color" class="color-well" id="customAccentPicker" value="#1a73e8" />
+                <span class="color-hex-label" id="customAccentHex">#1A73E8</span>
+              </div>
+            </div>
 
-        <div class="settings-row">
-          <div>
-            <div class="settings-row__label" data-i18n="settingsMonet">壁纸莫奈取色</div>
-            <div class="settings-row__desc" data-i18n="settingsMonetDesc">更换或刷新图片壁纸时自动应用新主色。纯净画布（纯色背景）不取色。</div>
-          </div>
-          <md-switch id="monetSwitch"></md-switch>
-        </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row__label" data-i18n="settingsMonet">壁纸莫奈取色</div>
+                <div class="settings-row__desc" data-i18n="settingsMonetDesc">更换或刷新图片壁纸时自动应用新主色。纯净画布（纯色背景）不取色。</div>
+              </div>
+              <md-switch id="monetSwitch"></md-switch>
+            </div>
 
-        <div class="monet-palette-row" id="monetPaletteRow" hidden></div>
+            <div class="monet-palette-row" id="monetPaletteRow" hidden></div>
 
-        <div class="wp-sliders">
-          <label class="slider-row">
-            <span data-i18n="settingsLogoSize">Logo 尺寸</span>
-            <input type="range" class="md3e-slider" id="logoSizeRange" min="28" max="76" step="2" value="46" />
-          </label>
-          <label class="slider-row">
-            <span data-i18n="settingsPageScale">页面尺寸缩放</span>
-            <input type="range" class="md3e-slider" id="pageScaleRange" min="80" max="125" step="5" value="100" />
-          </label>
-          <label class="slider-row">
-            <span data-i18n="settingsGlassBlur">毛玻璃模糊</span>
-            <input type="range" class="md3e-slider" id="glassBlurRange" min="0" max="48" step="2" value="28" />
-          </label>
-          <label class="slider-row">
-            <span data-i18n="settingsGlassOpacity">毛玻璃透明度</span>
-            <input type="range" class="md3e-slider" id="glassOpacityRange" min="35" max="98" step="1" value="78" />
-          </label>
-        </div>
+            <div class="wp-sliders">
+              <label class="slider-row">
+                <span data-i18n="settingsLogoSize">Logo 尺寸</span>
+                <input type="range" class="md3e-slider" id="logoSizeRange" min="28" max="76" step="2" value="46" />
+              </label>
+              <label class="slider-row">
+                <span data-i18n="settingsShortcutIconSize">快捷方式图标尺寸</span>
+                <input type="range" class="md3e-slider" id="shortcutIconSizeRange" min="18" max="40" step="1" value="26" />
+              </label>
+              <label class="slider-row">
+                <span data-i18n="settingsPageScale">页面尺寸缩放</span>
+                <input type="range" class="md3e-slider" id="pageScaleRange" min="80" max="125" step="5" value="100" />
+              </label>
+              <label class="slider-row">
+                <span data-i18n="settingsGlassBlur">毛玻璃模糊</span>
+                <input type="range" class="md3e-slider" id="glassBlurRange" min="0" max="48" step="2" value="28" />
+              </label>
+              <label class="slider-row">
+                <span data-i18n="settingsGlassOpacity">毛玻璃透明度</span>
+                <input type="range" class="md3e-slider" id="glassOpacityRange" min="35" max="98" step="1" value="78" />
+              </label>
+            </div>
 
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsDrag3dTilt">窗口拖动 3D 翻转</span>
-          <md-switch id="drag3dTiltSwitch" checked></md-switch>
-        </div>
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsDrag3dTilt">窗口拖动 3D 翻转</span>
+              <md-switch id="drag3dTiltSwitch" checked></md-switch>
+            </div>
 
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsDragParallax">窗口拖动视差效果</span>
-          <md-switch id="dragParallaxSwitch" checked></md-switch>
-        </div>
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsDragParallax">窗口拖动视差效果</span>
+              <md-switch id="dragParallaxSwitch" checked></md-switch>
+            </div>
 
-        <label class="slider-row">
-          <span data-i18n="settingsDragIntensity">3D 倾斜与视差强度</span>
-          <input type="range" class="md3e-slider" id="dragIntensityRange" min="0.2" max="2.5" step="0.1" value="1" />
-        </label>
+            <label class="slider-row">
+              <span data-i18n="settingsDragIntensity">3D 倾斜与视差强度</span>
+              <input type="range" class="md3e-slider" id="dragIntensityRange" min="0.2" max="2.5" step="0.1" value="1" />
+            </label>
 
-        <div class="settings-row">
-          <div>
-            <div class="settings-row__label" data-i18n="settingsMusicSpectrum">背景音乐频谱</div>
-            <div class="settings-row__desc" data-i18n="settingsMusicSpectrumDesc">采集正在播放的浏览器媒体音频并渲染动态频谱</div>
-          </div>
-          <md-switch id="musicSpectrumSwitch"></md-switch>
-        </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-row__label" data-i18n="settingsMusicSpectrum">背景音乐频谱</div>
+                <div class="settings-row__desc" data-i18n="settingsMusicSpectrumDesc">采集正在播放的浏览器媒体音频并渲染动态频谱</div>
+              </div>
+              <md-switch id="musicSpectrumSwitch"></md-switch>
+            </div>
 
-        <div class="settings-row" id="spectrumActionRow" hidden>
-          <span class="settings-row__desc" id="spectrumStatusText"></span>
-          <button type="button" class="md3e-tonal-btn wp-refresh-btn" id="spectrumConnectBtn">
-            <md-ripple></md-ripple>
-            <md-icon>graphic_eq</md-icon>
-            <span id="spectrumConnectLabel" data-i18n="spectrumConnect">采集音频</span>
-          </button>
-        </div>
-
-        <div class="wp-sliders" id="spectrumSliders" hidden>
-          <label class="slider-row">
-            <span data-i18n="settingsSpectrumOpacity">频谱透明度</span>
-            <input type="range" class="md3e-slider" id="spectrumOpacityRange" min="10" max="95" step="1" value="42" />
-          </label>
-          <label class="slider-row">
-            <span data-i18n="settingsSpectrumRadius">频谱圆角大小</span>
-            <input type="range" class="md3e-slider" id="spectrumRadiusRange" min="0" max="24" step="1" value="8" />
-          </label>
-        </div>
-
-        <div class="settings-row">
-          <div>
-            <div class="settings-row__label" data-i18n="settingsSearchSuggestions">搜索建议</div>
-            <div class="settings-row__desc" data-i18n="settingsSearchSuggestionsDesc">使用 Google / Bing 自动补全；依赖非正式接口，可能不稳定。</div>
-          </div>
-          <md-switch id="searchSuggestionsSwitch" checked></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsLinkTarget">链接打开方式</span>
-          <div class="mode-pills" id="linkTargetPills">
-            <button type="button" class="mode-pill is-active" data-link-target="self" data-i18n="linkTargetSelf">当前标签页</button>
-            <button type="button" class="mode-pill" data-link-target="blank" data-i18n="linkTargetBlank">新标签页</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Wallpaper -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="settingsSectionWallpaper">背景壁纸</h3>
-
-        <div class="icon-type-tabs icon-type-tabs--4" id="wallpaperTypeTabs">
-          <button type="button" class="icon-type-tab is-active" data-wp-type="none" data-i18n="wallpaperNone">纯净画布</button>
-          <button type="button" class="icon-type-tab" data-wp-type="bing" data-i18n="wallpaperBing">Bing 每日</button>
-          <button type="button" class="icon-type-tab" data-wp-type="anime" data-i18n="wallpaperAnime">随机动漫壁纸</button>
-          <button type="button" class="icon-type-tab" data-wp-type="custom" data-i18n="wallpaperCustom">自定义</button>
-        </div>
-
-        <div class="wp-panel" id="wpBingPanel" hidden>
-          <div class="wp-bing-info">
-            <span class="wp-bing-title" id="bingWallpaperTitle">Bing Daily</span>
-            <button type="button" class="md3e-tonal-btn wp-refresh-btn" id="refreshBingBtn">
-              <md-ripple></md-ripple>
-              <md-icon>refresh</md-icon>
-              <span data-i18n="wallpaperRefreshBing">刷新今日壁纸</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="wp-panel" id="wpAnimePanel" hidden>
-          <div class="wp-bing-info">
-            <span class="wp-bing-title">api.mtyqx.cn/tapi/random.php</span>
-            <button type="button" class="md3e-tonal-btn wp-refresh-btn" id="refreshAnimeBtn">
-              <md-ripple></md-ripple>
-              <md-icon>shuffle</md-icon>
-              <span data-i18n="wallpaperRefreshAnime">换一张动漫壁纸</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="wp-panel" id="wpCustomPanel" hidden>
-          <input
-            type="text"
-            class="md3e-field__input"
-            id="wallpaperUrlInput"
-            data-i18n-placeholder="wallpaperUrlPlaceholder"
-            placeholder="输入壁纸图片链接或点击下方上传"
-          />
-          <label class="upload-dropzone" for="wallpaperFileInput">
-            <md-icon>wallpaper</md-icon>
-            <span data-i18n="wallpaperUpload">上传本地壁纸</span>
-            <input type="file" id="wallpaperFileInput" accept="image/*" hidden />
-          </label>
-        </div>
-
-        <div class="wp-sliders" id="wpSliders" hidden>
-          <label class="slider-row">
-            <span data-i18n="wallpaperBlur">背景模糊</span>
-            <input type="range" class="md3e-slider" id="wpBlurRange" min="0" max="24" step="1" value="0" />
-          </label>
-          <label class="slider-row">
-            <span data-i18n="wallpaperDim">暗角遮罩</span>
-            <input type="range" class="md3e-slider" id="wpDimRange" min="0" max="60" step="2" value="16" />
-          </label>
-        </div>
-      </div>
-
-      <!-- Info Shelf -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="settingsSectionInfo">右下角信息栏</h3>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsTimeFormat">时间格式</span>
-          <div class="mode-pills" id="timeFormatPills">
-            <button type="button" class="mode-pill is-active" data-time-format="24h" data-i18n="time24h">24 小时制</button>
-            <button type="button" class="mode-pill" data-time-format="12h" data-i18n="time12h">12 小时制</button>
-          </div>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsShowSeconds">显示秒数</span>
-          <md-switch id="showSecondsSwitch"></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsDateFormat">日期格式</span>
-          <div class="md3e-dropdown" id="dateFormatDropdown">
-            <button type="button" class="md3e-dropdown__trigger" id="dateFormatBtn" aria-haspopup="listbox" aria-expanded="false">
-              <md-ripple></md-ripple>
-              <span class="md3e-dropdown__label" id="dateFormatLabel" data-i18n="dateFormatCompact">精简 (12月12日 周六)</span>
-              <md-icon class="md3e-dropdown__arrow">arrow_drop_down</md-icon>
-            </button>
-            <div class="md3e-dropdown__menu" id="dateFormatMenu" role="listbox" hidden>
-              <button type="button" class="md3e-dropdown__option" data-value="full" role="option">
+            <div class="settings-row" id="spectrumActionRow" hidden>
+              <span class="settings-row__desc" id="spectrumStatusText"></span>
+              <button type="button" class="md3e-tonal-btn wp-refresh-btn" id="spectrumConnectBtn">
                 <md-ripple></md-ripple>
-                <md-icon class="md3e-dropdown__check">check</md-icon>
-                <span data-i18n="dateFormatFull">完整 (2026年12月12日 周六)</span>
+                <md-icon>graphic_eq</md-icon>
+                <span id="spectrumConnectLabel" data-i18n="spectrumConnect">采集音频</span>
               </button>
-              <button type="button" class="md3e-dropdown__option is-selected" data-value="compact" role="option">
+            </div>
+
+            <div class="wp-sliders" id="spectrumSliders" hidden>
+              <label class="slider-row">
+                <span data-i18n="settingsSpectrumOpacity">频谱透明度</span>
+                <input type="range" class="md3e-slider" id="spectrumOpacityRange" min="10" max="95" step="1" value="42" />
+              </label>
+              <label class="slider-row">
+                <span data-i18n="settingsSpectrumRadius">频谱圆角大小</span>
+                <input type="range" class="md3e-slider" id="spectrumRadiusRange" min="0" max="24" step="1" value="8" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 2: Wallpaper -->
+        <div class="settings-page" data-settings-page="wallpaper" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionWallpaper">背景壁纸</h3>
+
+            <div class="icon-type-tabs icon-type-tabs--4" id="wallpaperTypeTabs">
+              <button type="button" class="icon-type-tab is-active" data-wp-type="none" data-i18n="wallpaperNone">纯净画布</button>
+              <button type="button" class="icon-type-tab" data-wp-type="bing" data-i18n="wallpaperBing">Bing 每日</button>
+              <button type="button" class="icon-type-tab" data-wp-type="anime" data-i18n="wallpaperAnime">随机动漫壁纸</button>
+              <button type="button" class="icon-type-tab" data-wp-type="custom" data-i18n="wallpaperCustom">自定义</button>
+            </div>
+
+            <div class="wp-panel" id="wpBingPanel" hidden>
+              <div class="wp-bing-info">
+                <span class="wp-bing-title" id="bingWallpaperTitle">Bing Daily</span>
+                <button type="button" class="md3e-tonal-btn wp-refresh-btn" id="refreshBingBtn">
+                  <md-ripple></md-ripple>
+                  <md-icon>refresh</md-icon>
+                  <span data-i18n="wallpaperRefreshBing">刷新今日壁纸</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="wp-panel" id="wpAnimePanel" hidden>
+              <div class="wp-bing-info">
+                <span class="wp-bing-title">api.mtyqx.cn/tapi/random.php</span>
+                <button type="button" class="md3e-tonal-btn wp-refresh-btn" id="refreshAnimeBtn">
+                  <md-ripple></md-ripple>
+                  <md-icon>shuffle</md-icon>
+                  <span data-i18n="wallpaperRefreshAnime">换一张动漫壁纸</span>
+                </button>
+              </div>
+              <md-linear-progress id="animeProgress" class="wp-progress" indeterminate hidden></md-linear-progress>
+            </div>
+
+            <div class="wp-panel" id="wpCustomPanel" hidden>
+              <input
+                type="text"
+                class="md3e-field__input"
+                id="wallpaperUrlInput"
+                data-i18n-placeholder="wallpaperUrlPlaceholder"
+                placeholder="输入壁纸图片链接或点击下方上传"
+              />
+              <label class="upload-dropzone" for="wallpaperFileInput">
+                <md-icon>wallpaper</md-icon>
+                <span data-i18n="wallpaperUpload">上传本地壁纸</span>
+                <input type="file" id="wallpaperFileInput" accept="image/*" hidden />
+              </label>
+            </div>
+
+            <div class="wp-sliders" id="wpSliders" hidden>
+              <label class="slider-row">
+                <span data-i18n="wallpaperBlur">背景模糊</span>
+                <input type="range" class="md3e-slider" id="wpBlurRange" min="0" max="24" step="1" value="0" />
+              </label>
+              <label class="slider-row">
+                <span data-i18n="wallpaperDim">暗角遮罩</span>
+                <input type="range" class="md3e-slider" id="wpDimRange" min="0" max="60" step="2" value="16" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 3: Search & Shortcuts -->
+        <div class="settings-page" data-settings-page="dock" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="navDock">搜索与快捷方式</h3>
+
+            <div class="settings-row">
+              <div>
+                <div class="settings-row__label" data-i18n="settingsSearchSuggestions">搜索建议</div>
+                <div class="settings-row__desc" data-i18n="settingsSearchSuggestionsDesc">使用 Google / Bing 自动补全；依赖非正式接口，可能不稳定。</div>
+              </div>
+              <md-switch id="searchSuggestionsSwitch" checked></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsLinkTarget">链接打开方式</span>
+              <div class="mode-pills" id="linkTargetPills">
+                <button type="button" class="mode-pill is-active" data-link-target="self" data-i18n="linkTargetSelf">当前标签页</button>
+                <button type="button" class="mode-pill" data-link-target="blank" data-i18n="linkTargetBlank">新标签页</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsDockPosition">Dock 位置</span>
+              <div class="mode-pills" id="dockPositionPills">
+                <button type="button" class="mode-pill is-active" data-dock-position="center" data-i18n="dockPositionCenter">居中</button>
+                <button type="button" class="mode-pill" data-dock-position="left" data-i18n="dockPositionLeft">居左</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 4: Media Controls -->
+        <div class="settings-page" data-settings-page="media" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="navMedia">媒体控制</h3>
+
+            <div class="settings-row">
+              <span class="settings-row__label" id="mediaShowLyricsLabel" data-i18n="settingsMediaShowLyrics">显示歌词</span>
+              <md-switch id="mediaShowLyricsSwitch" aria-labelledby="mediaShowLyricsLabel" aria-controls="mediaShelfLyricsRow" checked></md-switch>
+            </div>
+
+            <div class="settings-row" id="mediaShelfLyricsRow" hidden>
+              <div>
+                <span class="settings-row__label" id="mediaShelfLyricsLabel" data-i18n="settingsMediaShelfLyrics">双行歌词</span>
+                <div class="settings-row__desc" id="mediaShelfLyricsDesc" data-i18n="settingsMediaShelfLyricsDesc">媒体栏显示当前句和下一句，关闭后显示曲名和当前句。</div>
+              </div>
+              <md-switch id="mediaShelfLyricsSwitch" aria-labelledby="mediaShelfLyricsLabel" aria-describedby="mediaShelfLyricsDesc" checked></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="mediaCtrlPrev">显示上一首按钮</span>
+              <md-switch id="mediaShelfPrevSwitch"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="mediaCtrlPlay">显示暂停/播放按钮</span>
+              <md-switch id="mediaShelfPlaySwitch"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="mediaCtrlNext">显示下一首按钮</span>
+              <md-switch id="mediaShelfNextSwitch"></md-switch>
+            </div>
+
+            <label class="slider-row">
+              <span data-i18n="settingsMediaShelfWidth">媒体栏宽度</span>
+              <input type="range" class="md3e-slider" id="mediaShelfWidthRange" min="150" max="420" step="10" value="230" />
+            </label>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsShelfPushDock">右侧栏挤压 Dock 栏防重叠</span>
+              <md-switch id="shelfPushDockSwitch" checked></md-switch>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 5: Calendar & Time -->
+        <div class="settings-page" data-settings-page="calendar" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionInfo">右下角信息栏</h3>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsTimeFormat">时间制式</span>
+              <div class="mode-pills" id="timeFormatPills">
+                <button type="button" class="mode-pill is-active" data-time-format="24h" data-i18n="time24h">24 小时</button>
+                <button type="button" class="mode-pill" data-time-format="12h" data-i18n="time12h">12 小时</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsShowSeconds">显示秒数</span>
+              <md-switch id="showSecondsSwitch"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsDateFormat">日期格式</span>
+              <div class="md3e-dropdown" id="dateFormatDropdown">
+                <button type="button" class="md3e-dropdown__trigger" id="dateFormatBtn" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="md3e-dropdown__label" id="dateFormatLabel" data-i18n="dateFormatCompact">精简 (12月12日 周六)</span>
+                  <md-icon class="md3e-dropdown__arrow">expand_more</md-icon>
+                </button>
+                <div class="md3e-dropdown__menu" id="dateFormatMenu" role="listbox" hidden>
+                  <button type="button" class="md3e-dropdown__option" data-value="full" role="option">
+                    <md-ripple></md-ripple>
+                    <md-icon class="md3e-dropdown__check">check</md-icon>
+                    <span data-i18n="dateFormatFull">完整 (2026年12月12日 周六)</span>
+                  </button>
+                  <button type="button" class="md3e-dropdown__option is-selected" data-value="compact" role="option">
+                    <md-ripple></md-ripple>
+                    <md-icon class="md3e-dropdown__check">check</md-icon>
+                    <span data-i18n="dateFormatCompact">精简 (12月12日 周六)</span>
+                  </button>
+                  <button type="button" class="md3e-dropdown__option" data-value="numeric" role="option">
+                    <md-ripple></md-ripple>
+                    <md-icon class="md3e-dropdown__check">check</md-icon>
+                    <span data-i18n="dateFormatNumeric">数字 (2026/12/12)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-row" id="japaneseEraRow" hidden>
+              <span class="settings-row__label" data-i18n="calendarJapaneseEra">和暦表示</span>
+              <md-switch id="japaneseEraSwitch"></md-switch>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionCalendar">日历节气与节日</h3>
+
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="calShowCnFestivals">中国大陆节日</span>
+              <md-switch id="calCnFestivalsSwitch"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="calShowCnHolidays">中国大陆放假与调休</span>
+              <md-switch id="calCnHolidaysSwitch"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="calShowSolarTerms">二十四节气</span>
+              <md-switch id="calSolarTermsSwitch"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="calShowJpHolidays">日本节日</span>
+              <md-switch id="calJpHolidaysSwitch"></md-switch>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 6: Cursor -->
+        <div class="settings-page" data-settings-page="cursor" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionCursor">鼠标指针与物理动画</h3>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsCursorTheme">指针样式</span>
+              <div class="mode-pills" id="cursorThemePills">
+                <button type="button" class="mode-pill is-active" data-cursor-theme="auto" data-i18n="cursorAuto">跟随主题</button>
+                <button type="button" class="mode-pill" data-cursor-theme="light" data-i18n="cursorLight">浅色</button>
+                <button type="button" class="mode-pill" data-cursor-theme="dark" data-i18n="cursorDark">深色</button>
+              </div>
+            </div>
+
+            <label class="slider-row">
+              <span data-i18n="settingsCursorSize">指针尺寸</span>
+              <input type="range" class="md3e-slider" id="cursorSizeRange" min="20" max="56" step="2" value="32" />
+            </label>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsCursorPhysics">曲线移动旋转物理效果</span>
+              <md-switch id="cursorPhysicsSwitch" checked></md-switch>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 7: Experimental -->
+        <div class="settings-page" data-settings-page="experimental" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionExperimental">实验性功能</h3>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="expDebugOnboarding">每次开启新标签页显示权限确认页（调试）</span>
+              <md-switch id="expDebugOnboardingSwitch"></md-switch>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 8: Language (Radio List) -->
+        <div class="settings-page" data-settings-page="language" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="settingsSectionLang">语言 / Language</h3>
+            <div class="lang-radio-list" id="langRadioList" role="radiogroup">
+              <button type="button" class="lang-radio-row is-active" data-lang="zh-CN" role="radio" aria-checked="true">
                 <md-ripple></md-ripple>
-                <md-icon class="md3e-dropdown__check">check</md-icon>
-                <span data-i18n="dateFormatCompact">精简 (12月12日 周六)</span>
+                <span class="lang-radio-row__circle"></span>
+                <span class="lang-radio-row__text">
+                  <span class="lang-radio-row__name">简体中文</span>
+                  <span class="lang-radio-row__sub">Simplified Chinese</span>
+                </span>
               </button>
-              <button type="button" class="md3e-dropdown__option" data-value="numeric" role="option">
+              <button type="button" class="lang-radio-row" data-lang="zh-TW" role="radio" aria-checked="false">
                 <md-ripple></md-ripple>
-                <md-icon class="md3e-dropdown__check">check</md-icon>
-                <span data-i18n="dateFormatNumeric">数字 (2026/12/12)</span>
+                <span class="lang-radio-row__circle"></span>
+                <span class="lang-radio-row__text">
+                  <span class="lang-radio-row__name">繁體中文</span>
+                  <span class="lang-radio-row__sub">Traditional Chinese</span>
+                </span>
+              </button>
+              <button type="button" class="lang-radio-row" data-lang="ja" role="radio" aria-checked="false">
+                <md-ripple></md-ripple>
+                <span class="lang-radio-row__circle"></span>
+                <span class="lang-radio-row__text">
+                  <span class="lang-radio-row__name">日本語</span>
+                  <span class="lang-radio-row__sub">Japanese</span>
+                </span>
+              </button>
+              <button type="button" class="lang-radio-row" data-lang="ja-kanji" role="radio" aria-checked="false">
+                <md-ripple></md-ripple>
+                <span class="lang-radio-row__circle"></span>
+                <span class="lang-radio-row__text">
+                  <span class="lang-radio-row__name">日本語（片仮不留）</span>
+                  <span class="lang-radio-row__sub">純漢字表記・無仮名英字</span>
+                </span>
+              </button>
+              <button type="button" class="lang-radio-row" data-lang="neko" role="radio" aria-checked="false">
+                <md-ripple></md-ripple>
+                <span class="lang-radio-row__circle"></span>
+                <span class="lang-radio-row__text">
+                  <span class="lang-radio-row__name">猫娘语 ฅ^•ﻌ•^ฅ</span>
+                  <span class="lang-radio-row__sub">喵星人专属可爱翻译</span>
+                </span>
+              </button>
+              <button type="button" class="lang-radio-row" data-lang="en" role="radio" aria-checked="false">
+                <md-ripple></md-ripple>
+                <span class="lang-radio-row__circle"></span>
+                <span class="lang-radio-row__text">
+                  <span class="lang-radio-row__name">English</span>
+                  <span class="lang-radio-row__sub">English (US)</span>
+                </span>
               </button>
             </div>
           </div>
         </div>
 
-        <div class="settings-row" id="calendarJapaneseEraRow" hidden>
-          <span class="settings-row__label" id="calendarJapaneseEraLabel" data-i18n="calendarJapaneseEra">カレンダーで日本年号（和暦）を使う</span>
-          <md-switch id="calendarJapaneseEraSwitch" aria-labelledby="calendarJapaneseEraLabel"></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsMediaShowLyrics">媒体卡片显示歌词</span>
-          <md-switch id="mediaShowLyricsSwitch" checked></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsMediaShelfLyrics">媒体栏显示两行歌词</span>
-          <md-switch id="mediaShelfLyricsSwitch" checked></md-switch>
-        </div>
-
-        <label class="slider-row">
-          <span data-i18n="settingsMediaShelfWidth">媒体栏宽度</span>
-          <input type="range" class="md3e-slider" id="mediaShelfWidthRange" min="150" max="360" step="10" value="230" />
-        </label>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsShelfPushDock">右侧栏挤压 Dock 栏防重叠</span>
-          <md-switch id="shelfPushDockSwitch" checked></md-switch>
-        </div>
-      </div>
-
-      <!-- Mouse Cursor & Physics -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="settingsSectionCursor">鼠标指针与物理动画</h3>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsCursorTheme">指针样式</span>
-          <div class="mode-pills" id="cursorThemePills">
-            <button type="button" class="mode-pill is-active" data-cursor-theme="auto" data-i18n="cursorAuto">跟随主题</button>
-            <button type="button" class="mode-pill" data-cursor-theme="light" data-i18n="cursorLight">浅色</button>
-            <button type="button" class="mode-pill" data-cursor-theme="dark" data-i18n="cursorDark">深色</button>
+        <!-- Page 9: Backup & Restore -->
+        <div class="settings-page" data-settings-page="backup" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="transferSection">设置备份与恢复</h3>
+            <div class="transfer-actions">
+              <button type="button" class="md3e-filled-btn transfer-btn" id="transferExport">
+                <md-ripple></md-ripple>
+                <md-icon>download</md-icon>
+                <span data-i18n="transferExport">导出设置</span>
+              </button>
+              <button type="button" class="md3e-tonal-btn transfer-btn" id="transferImport">
+                <md-ripple></md-ripple>
+                <md-icon>upload</md-icon>
+                <span data-i18n="transferImport">导入设置</span>
+              </button>
+            </div>
+            <input type="file" id="transferFile" accept=".json,application/json" hidden />
+            <div class="transfer-status" id="transferStatus" role="status" aria-live="polite"></div>
           </div>
         </div>
-
-        <label class="slider-row">
-          <span data-i18n="settingsCursorSize">指针尺寸</span>
-          <input type="range" class="md3e-slider" id="cursorSizeRange" min="20" max="56" step="2" value="32" />
-        </label>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="settingsCursorPhysics">曲线移动旋转物理效果</span>
-          <md-switch id="cursorPhysicsSwitch" checked></md-switch>
-        </div>
-      </div>
-
-      <!-- Calendar Holidays & Solar Terms -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="settingsSectionCalendar">日历节气与节日</h3>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="calShowCnFestivals">中国大陆节日</span>
-          <md-switch id="calCnFestivalsSwitch"></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="calShowCnHolidays">中国大陆放假与调休</span>
-          <md-switch id="calCnHolidaysSwitch"></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="calShowSolarTerms">二十四节气</span>
-          <md-switch id="calSolarTermsSwitch"></md-switch>
-        </div>
-
-        <div class="settings-row">
-          <span class="settings-row__label" data-i18n="calShowJpHolidays">日本节日</span>
-          <md-switch id="calJpHolidaysSwitch"></md-switch>
-        </div>
-      </div>
-
-      <!-- Language -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="settingsSectionLang">语言 / Language</h3>
-        <div class="lang-grid" id="langGrid">
-          <button type="button" class="mode-pill is-active" data-lang="zh-CN">简体中文</button>
-          <button type="button" class="mode-pill" data-lang="zh-TW">繁體中文</button>
-          <button type="button" class="mode-pill" data-lang="ja">日本語</button>
-          <button type="button" class="mode-pill" data-lang="en">English</button>
-        </div>
-      </div>
-
-      <!-- Settings Transfer (Backup / Restore) -->
-      <div class="settings-card">
-        <h3 class="settings-card__title" data-i18n="transferSection">设置备份与恢复</h3>
-        <div class="transfer-actions">
-          <button type="button" class="transfer-btn transfer-btn--primary" id="transferExport" data-i18n="transferExport">导出设置</button>
-          <button type="button" class="transfer-btn transfer-btn--tonal" id="transferImport" data-i18n="transferImport">导入设置</button>
-        </div>
-        <input type="file" id="transferFile" accept=".json,application/json" hidden />
-        <div class="transfer-status" id="transferStatus" role="status" aria-live="polite"></div>
       </div>
     </div>
 
@@ -668,14 +876,61 @@
       <div class="chromeos-window__scroll-thumb" id="settingsScrollThumb"></div>
     </div>
 
-    <div class="resize-handle resize-handle--n" data-resize="n" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--s" data-resize="s" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--e" data-resize="e" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--w" data-resize="w" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--nw" data-resize="nw" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--ne" data-resize="ne" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--sw" data-resize="sw" aria-hidden="true"></div>
-    <div class="resize-handle resize-handle--se" data-resize="se" aria-hidden="true"></div>
+    <!-- 8-direction resize handles (4 edges + 4 corners) -->
+    <div class="resize-handle resize-handle--n" data-resize="n"></div>
+    <div class="resize-handle resize-handle--s" data-resize="s"></div>
+    <div class="resize-handle resize-handle--e" data-resize="e"></div>
+    <div class="resize-handle resize-handle--w" data-resize="w"></div>
+    <div class="resize-handle resize-handle--nw" data-resize="nw"></div>
+    <div class="resize-handle resize-handle--ne" data-resize="ne"></div>
+    <div class="resize-handle resize-handle--sw" data-resize="sw"></div>
+    <div class="resize-handle resize-handle--se" data-resize="se"></div>
+  </section>
+
+  <!-- Experimental Google Keep Floating Window (reusing ChromeOS window controls) -->
+  <section
+    class="chromeos-window keep-window"
+    id="keepWindow"
+    role="dialog"
+    tabindex="-1"
+    aria-labelledby="keepWindowTitle"
+    hidden
+  >
+    <header class="chromeos-window__titlebar" id="keepTitleBar">
+      <div class="chromeos-window__title-group">
+        <md-icon class="chromeos-window__icon">lightbulb</md-icon>
+        <h2 class="chromeos-window__title" id="keepWindowTitle" data-i18n="keepWindowTitle">Google Keep</h2>
+      </div>
+      <div class="keep-window__actions">
+        <a
+          class="chromeos-window__close"
+          href="https://keep.google.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-i18n-title="calOpenExternal"
+          title="在新标签页打开"
+        >
+          <md-ripple></md-ripple>
+          <md-icon>open_in_new</md-icon>
+        </a>
+        <button type="button" class="chromeos-window__close" id="keepCloseBtn" aria-label="Close">
+          <md-ripple></md-ripple>
+          <md-icon>close</md-icon>
+        </button>
+      </div>
+    </header>
+    <div class="keep-window__hint" data-i18n="keepIframeHint">若因安全策略限制无法在框架内显示，可点击右上角在新标签页打开。</div>
+    <div class="chromeos-window__body keep-window__body" id="keepWindowBody">
+      <iframe id="googleKeepIframe" class="keep-iframe" title="Google Keep" loading="lazy"></iframe>
+    </div>
+    <div class="resize-handle resize-handle--n" data-resize="n"></div>
+    <div class="resize-handle resize-handle--s" data-resize="s"></div>
+    <div class="resize-handle resize-handle--e" data-resize="e"></div>
+    <div class="resize-handle resize-handle--w" data-resize="w"></div>
+    <div class="resize-handle resize-handle--nw" data-resize="nw"></div>
+    <div class="resize-handle resize-handle--ne" data-resize="ne"></div>
+    <div class="resize-handle resize-handle--sw" data-resize="sw"></div>
+    <div class="resize-handle resize-handle--se" data-resize="se"></div>
   </section>
 
   <!-- Context Menu for Dock / Launcher Items -->
@@ -882,6 +1137,27 @@
   <script src="scripts/japanese-era.js"></script>
   <script src="scripts/spectrum.js"></script>
   <script src="scripts/search-suggestion-request.js"></script>
+  <!-- First-Launch Fullscreen Permission Confirmation Overlay -->
+  <div class="onboarding-overlay" id="onboardingOverlay" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle" aria-describedby="onboardingSubtitle" style="overflow-y: auto" hidden>
+    <div class="onboarding-card">
+      <div class="onboarding-card__badge">
+        <span aria-hidden="true">✓</span>
+      </div>
+      <h1 class="onboarding-card__title" id="onboardingTitle">欢迎使用 Aura Tab</h1>
+      <p class="onboarding-card__subtitle" id="onboardingSubtitle">在开始之前，请确认本扩展程序为提供新标签页功能所需的权限说明：</p>
+      <ul class="onboarding-perm-list" id="onboardingPermList">
+        <li><span aria-hidden="true">1</span><span id="onboardingPermStorage"></span></li>
+        <li><span aria-hidden="true">2</span><span id="onboardingPermTabs"></span></li>
+        <li><span aria-hidden="true">3</span><span id="onboardingPermScripting"></span></li>
+        <li><span aria-hidden="true">4</span><span id="onboardingPermExternal"></span></li>
+      </ul>
+      <button type="button" class="md3e-filled-btn onboarding-accept-btn" id="onboardingAcceptBtn">
+        <md-ripple></md-ripple>
+        <span id="onboardingAcceptLabel">同意并开始使用</span>
+      </button>
+    </div>
+  </div>
+
   <!-- Custom Physics Cursor Overlay -->
   <div class="aura-cursor" id="auraCursor" aria-hidden="true" hidden>
     <img id="auraCursorImg" alt="" draggable="false" />

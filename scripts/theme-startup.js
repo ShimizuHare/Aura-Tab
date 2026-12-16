@@ -9,7 +9,7 @@ globalThis.AuraThemePreview = (() => {
   }
   function valid(value) {
     return value && ['auto', 'dark', 'light'].includes(value.theme) &&
-      ['pixel-blue', 'sage-green', 'terracotta', 'lavender', 'monochrome'].includes(value.seed) &&
+      ['pixel-blue', 'sage-green', 'terracotta', 'lavender', 'monochrome', 'violet-iris', 'ochre-amber'].includes(value.seed) &&
       typeof value.customAccent === 'string' && /^(?:#[0-9a-f]{6})?$/i.test(value.customAccent);
   }
   function remember({ theme, seed, customAccent }) {

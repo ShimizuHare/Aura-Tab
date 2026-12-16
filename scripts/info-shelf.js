@@ -16,10 +16,24 @@ const AuraInfoShelf = (() => {
   let activeMediaTab = null;
   let mediaMeta = null;
   let isSeeking = false;
+  let mediaRefreshInFlight = false;
+  let mediaRefreshQueued = false;
+  let mediaRefreshGeneration = 0;
+  let mediaInspectionTabId = null;
+  let mediaProgressTimer = null;
+  let mediaProgressAnchor = null;
+  let lastMediaCalibrationAt = 0;
+  let clockTimer = null;
+  let clockTimezone = null;
+  let renderedClockDateKey = null;
+  let renderedClockFormatKey = null;
+  const MEDIA_CALIBRATION_INTERVAL = 15000;
+  const MEDIA_LYRIC_REFRESH_INTERVAL = 1000;
   let lastShelfLyric = '';
   let lastCardLyric = '';
   const lyricsCache = new Map();
-  const lyricsPending = new Set();
+  const lyricsPending = new Map();
+  let lyricsEnabled = false;
 
   function formatTime(date, use12h, withSeconds) {
     let h = date.getHours();
@@ -66,7 +80,7 @@ const AuraInfoShelf = (() => {
     const weekdays = AuraI18n.t('weekdays', ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
     const wd = weekdays[date.getDay()] || '';
 
-    if (useJapaneseEra && lang === 'ja' && typeof AuraJapaneseEra !== 'undefined') {
+    if (useJapaneseEra && ['ja', 'ja-kanji'].includes(lang) && typeof AuraJapaneseEra !== 'undefined') {
       if (format === 'numeric') return AuraJapaneseEra.formatNumericDate(date);
       return AuraJapaneseEra.formatFullDate(date, format === 'full');
     }
@@ -88,17 +102,47 @@ const AuraInfoShelf = (() => {
     const now = new Date();
     const use12h = stateRef.timeFormat === '12h';
     const lang = stateRef.language || 'zh-CN';
+    const dateKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+    const formatKey = `${stateRef.timeFormat || '24h'}|${stateRef.dateFormat || 'numeric'}|${lang}|${stateRef.calendarJapaneseEra ? 'era' : 'gregorian'}`;
+    const dateChanged = dateKey !== renderedClockDateKey;
+    const formatChanged = formatKey !== renderedClockFormatKey;
 
     $('infoClockText').textContent = formatTime(now, use12h, stateRef.showSeconds);
-    $('infoDateText').textContent = formatDate(now, stateRef.dateFormat, lang);
-
-    $('clockPopTime').textContent = formatTime(now, use12h, true);
-    $('clockPopDate').textContent = formatDate(now, 'full', lang);
-    try {
-      $('clockPopTz').textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch {
-      $('clockPopTz').textContent = 'Local';
+    if (dateChanged || formatChanged) {
+      $('infoDateText').textContent = formatDate(now, stateRef.dateFormat, lang);
+      $('clockPopDate').textContent = formatDate(now, 'full', lang);
+      renderedClockDateKey = dateKey;
+      renderedClockFormatKey = formatKey;
+      if (dateChanged && activePopover === 'calendar' && !usesGoogleCalendar()) renderCalendar(null);
     }
+
+    if (stateRef.showSeconds || activePopover === 'clock') {
+      $('clockPopTime').textContent = formatTime(now, use12h, true);
+    }
+    if (!clockTimezone || dateChanged || formatChanged) {
+      try {
+        clockTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      } catch {
+        clockTimezone = 'Local';
+      }
+      $('clockPopTz').textContent = clockTimezone;
+    }
+  }
+
+  function scheduleClockUpdate() {
+    if (clockTimer) clearTimeout(clockTimer);
+    clockTimer = null;
+    if (document.hidden) return;
+    const now = new Date();
+    const wantsSeconds = Boolean(stateRef?.showSeconds || activePopover === 'clock');
+    const delay = wantsSeconds
+      ? Math.max(50, 1000 - now.getMilliseconds())
+      : Math.max(50, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()));
+    clockTimer = setTimeout(() => {
+      clockTimer = null;
+      updateClockAndDate();
+      scheduleClockUpdate();
+    }, delay);
   }
 
   function updateCalendarDetail(date) {
@@ -225,7 +269,7 @@ const AuraInfoShelf = (() => {
       });
       Promise.all(loaders)
         .then((results) => {
-          if (token !== holidayLoadToken || activePopover !== 'calendar') return;
+          if (token !== holidayLoadToken || activePopover !== 'calendar' || usesGoogleCalendar()) return;
           if (results.some((result) => result.updated)) renderCalendar(null);
         })
         .catch(() => {});
@@ -250,6 +294,8 @@ const AuraInfoShelf = (() => {
     const next = activePopover === name ? null : name;
     activePopover = next;
     popoverLayer?.setVisible(Boolean(next));
+    updateClockAndDate();
+    scheduleClockUpdate();
 
     $('clockPopover').hidden = next !== 'clock';
     $('calendarPopover').hidden = next !== 'calendar';
@@ -259,9 +305,13 @@ const AuraInfoShelf = (() => {
     $('datePillBtn').classList.toggle('is-active', next === 'calendar');
     $('mediaPillBtn').classList.toggle('is-active', next === 'media');
 
+    if (next !== 'calendar') $('googleCalendarIframe')?.removeAttribute('src');
     if (next === 'calendar') {
       setSelectedDate(new Date());
-      renderCalendar(null);
+      syncCalendarMode();
+      if (!usesGoogleCalendar()) {
+        renderCalendar(null);
+      }
     }
   }
 
@@ -276,7 +326,8 @@ const AuraInfoShelf = (() => {
     try {
       const results = await chrome.scripting.executeScript({
         target: { tabId },
-        func: () => {
+        args: [lyricsEnabled],
+        func: (readLyrics) => {
           const ms = navigator.mediaSession?.metadata;
           const artList = ms?.artwork || [];
           const bestArt = artList.length > 0 ? artList[artList.length - 1].src : '';
@@ -284,15 +335,21 @@ const AuraInfoShelf = (() => {
           const activeEl = mediaEls.find((el) => !el.paused && el.duration > 0) || mediaEls.find((el) => el.duration > 0) || mediaEls[0];
 
           let domLyric = '';
-          if (activeEl?.textTracks) {
+          let domNextLyric = '';
+          const cueText = cue => String(cue?.text || '').replace(/<[^>]+>/g, '').trim();
+          if (readLyrics && activeEl?.textTracks) {
             for (const track of activeEl.textTracks) {
               if (track.mode === 'showing' && track.activeCues?.length) {
-                domLyric = String(track.activeCues[0].text || '').replace(/<[^>]+>/g, '').trim();
-                if (domLyric) break;
+                const cue = track.activeCues[0];
+                domLyric = cueText(cue);
+                if (!domLyric) continue;
+                const index = track.cues ? Array.prototype.indexOf.call(track.cues, cue) : -1;
+                if (index >= 0) domNextLyric = cueText(track.cues[index + 1]);
+                break;
               }
             }
           }
-          if (!domLyric) {
+          if (readLyrics && !domLyric) {
             const lyricSelectors = [
               '.lyric-line.active', '.lyrics-line.active', '.m-lyric .z-crt',
               '[class*="lyric"][class*="active"]', '[data-testid="lyrics-line"][aria-current="true"]',
@@ -302,7 +359,15 @@ const AuraInfoShelf = (() => {
               const node = document.querySelector(sel);
               if (node && node.textContent) {
                 const txt = node.textContent.trim();
-                if (txt && txt.length < 160) { domLyric = txt; break; }
+                if (!txt || txt.length >= 160) continue;
+                domLyric = txt;
+                // A neighbouring caption fragment or page label is not a lyric line.
+                const sibling = node.nextElementSibling;
+                if (sibling?.matches('.lyric-line, .lyrics-line, .m-lyric p, [data-testid="lyrics-line"]')) {
+                  const upcoming = sibling.textContent.trim();
+                  if (upcoming.length < 160) domNextLyric = upcoming;
+                }
+                break;
               }
             }
           }
@@ -311,10 +376,11 @@ const AuraInfoShelf = (() => {
             title: ms?.title || document.title || '',
             artist: ms?.artist || ms?.album || '',
             artwork: bestArt,
-            domLyric,
+            domLyric, domNextLyric,
             paused: activeEl ? activeEl.paused : false,
             currentTime: activeEl ? activeEl.currentTime : 0,
             duration: activeEl && Number.isFinite(activeEl.duration) ? activeEl.duration : 0,
+            playbackRate: activeEl && Number.isFinite(activeEl.playbackRate) ? activeEl.playbackRate : 1,
           };
         },
       });
@@ -331,6 +397,28 @@ const AuraInfoShelf = (() => {
         target: { tabId: activeMediaTab.id },
         args: [action, value],
         func: (act, val) => {
+          if ((act === 'prev' || act === 'next') && location.hostname === 'music.youtube.com') {
+            // A page-wide "Next" can be a carousel or the hidden video player's control.
+            const name = act === 'prev' ? 'previous' : 'next';
+            const labels = act === 'prev' ? ['Previous song', 'Previous track', '上一首', '上一曲', '前の曲']
+              : ['Next song', 'Next track', '下一首', '下一曲', '次の曲'];
+            const selectors = [`.${name}-button, #${name}-button`,
+              labels.map(label => `[aria-label="${label}" i], [title="${label}" i]`).join(', ')];
+            for (const bar of document.querySelectorAll('ytmusic-player-bar')) {
+              for (const selector of selectors) {
+                const controls = bar.querySelectorAll(selector);
+                for (const control of controls) {
+                  const button = control.querySelector('button') || control;
+                  if (control.disabled || button.disabled || button.closest('[disabled], [aria-disabled="true"], [hidden], [inert]')) continue;
+                  if (button.checkVisibility && !button.checkVisibility({visibilityProperty: true})) continue;
+                  button.click();
+                  return;
+                }
+                if (controls.length) break;
+              }
+            }
+            return;
+          }
           const mediaEls = [...document.querySelectorAll('video, audio')];
           const el = mediaEls.find((m) => !m.paused && m.duration > 0) || mediaEls.find((m) => m.duration > 0) || mediaEls[0];
 
@@ -372,7 +460,8 @@ const AuraInfoShelf = (() => {
           }
         },
       });
-      setTimeout(() => refreshMediaState(), 120);
+      if (document.hidden) return;
+      refreshMediaState();
     } catch {
       // Ignore restricted tabs
     }
@@ -401,17 +490,20 @@ const AuraInfoShelf = (() => {
     const cleanTitle = (title || '').replace(/\s*[-–|].*$/, '').trim();
     const key = `${title}|||${artist}`;
     if (!cleanTitle || lyricsCache.has(key) || lyricsPending.has(key)) return;
-    lyricsPending.add(key);
+    const controller = new AbortController();
+    const { signal } = controller;
+    lyricsPending.set(key, controller);
 
     try {
       let data = null;
       if (artist && !artist.includes('.')) {
-        const r = await fetch(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(artist)}`);
+        const r = await fetch(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(artist)}`, { signal });
         if (r.ok) data = await r.json();
       }
+      if (signal.aborted) return;
       if (!data) {
         const q = artist && !artist.includes('.') ? `${cleanTitle} ${artist}` : cleanTitle;
-        const r2 = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+        const r2 = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, { signal });
         if (r2.ok) {
           const arr = await r2.json();
           if (Array.isArray(arr) && arr.length > 0) {
@@ -420,6 +512,7 @@ const AuraInfoShelf = (() => {
         }
       }
 
+      if (signal.aborted) return;
       if (data?.syncedLyrics) {
         lyricsCache.set(key, { type: 'synced', lines: parseLrc(data.syncedLyrics) });
       } else if (data?.plainLyrics) {
@@ -429,18 +522,18 @@ const AuraInfoShelf = (() => {
         lyricsCache.set(key, { type: 'none', lines: [] });
       }
     } catch {
-      lyricsCache.set(key, { type: 'none', lines: [] });
+      if (!signal.aborted) lyricsCache.set(key, { type: 'none', lines: [] });
     } finally {
-      lyricsPending.delete(key);
-      if (activeMediaTab && mediaMeta) {
-        updateLyricsDisplay(mediaMeta.title || activeMediaTab.title, mediaMeta.artist || '', mediaMeta);
+      if (lyricsPending.get(key) === controller) lyricsPending.delete(key);
+      if (!signal.aborted && activeMediaTab && mediaMeta && !document.hidden) {
+        updateLyricsDisplay(mediaMeta.title || activeMediaTab.title, getMediaArtist(activeMediaTab, mediaMeta), mediaMeta);
       }
     }
   }
 
   function resolveCurrentLyrics(title, artist, meta) {
     if (meta?.domLyric) {
-      return { current: meta.domLyric, next: '' };
+      return { current: meta.domLyric, next: meta.domNextLyric || '' };
     }
     const key = `${title}|||${artist}`;
     const cached = lyricsCache.get(key);
@@ -467,17 +560,15 @@ const AuraInfoShelf = (() => {
   }
 
   function updateLyricsDisplay(title, artist, meta) {
-    const showCard = Boolean(stateRef?.mediaShowLyrics);
-    const showShelf = Boolean(stateRef?.mediaShelfShowLyrics);
-    const { current, next } = (showCard || showShelf)
+    const { current, next } = lyricsEnabled
       ? resolveCurrentLyrics(title, artist, meta)
       : { current: '', next: '' };
 
     // Media Controller Card Lyrics (below Artist on right of album art)
     const curEl = $('mediaLyricsCurrent');
     if (curEl) {
-      curEl.hidden = !showCard;
-      if (showCard) {
+      curEl.hidden = !lyricsEnabled;
+      if (lyricsEnabled) {
         const displayCur = current || AuraI18n.t('mediaLyricsEmpty', '暂无歌词');
         if (lastCardLyric !== displayCur) {
           lastCardLyric = displayCur;
@@ -489,32 +580,33 @@ const AuraInfoShelf = (() => {
       }
     }
 
-    // Media Shelf 2-Line Lyrics with Entrance + Marquee Scroll
+    // The compact bar has two rows. Keep the full track identity in the card.
+    const pair = stateRef.mediaShelfShowLyrics && current && next;
+    const firstLine = pair ? current : title;
+    const heading = $('infoMediaText');
+    if (heading.textContent !== firstLine) heading.textContent = firstLine;
+    heading.title = pair ? `${title} — ${artist}` : title;
     const viewport = $('mediaShelfLyricViewport');
     const shelfLyricEl = $('mediaShelfLyricText');
     if (viewport && shelfLyricEl) {
-      viewport.hidden = !showShelf;
-      if (showShelf) {
-        const line = current || artist || AuraI18n.t('mediaLyricsEmpty', '暂无歌词');
-        if (lastShelfLyric !== line) {
-          lastShelfLyric = line;
-          shelfLyricEl.classList.remove('is-lyric-anim', 'is-scrolling');
-          shelfLyricEl.textContent = line;
-          void shelfLyricEl.offsetWidth;
-          shelfLyricEl.classList.add('is-lyric-anim');
+      viewport.hidden = false;
+      const line = pair ? next : current || artist || AuraI18n.t('mediaArtistUnknown', 'Unknown');
+      if (lastShelfLyric !== line) {
+        lastShelfLyric = line;
+        shelfLyricEl.classList.remove('is-lyric-anim', 'is-scrolling');
+        shelfLyricEl.textContent = line;
+        void shelfLyricEl.offsetWidth;
+        shelfLyricEl.classList.add('is-lyric-anim');
 
-          requestAnimationFrame(() => {
-            const overflow = shelfLyricEl.scrollWidth - viewport.clientWidth;
-            if (overflow > 4) {
-              shelfLyricEl.style.setProperty('--marquee-dist', `${-(overflow + 12)}px`);
-              shelfLyricEl.style.setProperty('--marquee-dur', `${Math.max(5, Math.min(16, overflow / 18 + 3)).toFixed(1)}s`);
-              shelfLyricEl.classList.remove('is-lyric-anim');
-              shelfLyricEl.classList.add('is-scrolling');
-            }
-          });
-        }
-      } else {
-        lastShelfLyric = '';
+        requestAnimationFrame(() => {
+          const overflow = shelfLyricEl.scrollWidth - viewport.clientWidth;
+          if (overflow > 4) {
+            shelfLyricEl.style.setProperty('--marquee-dist', `${-(overflow + 12)}px`);
+            shelfLyricEl.style.setProperty('--marquee-dur', `${Math.max(5, Math.min(16, overflow / 18 + 3)).toFixed(1)}s`);
+            shelfLyricEl.classList.remove('is-lyric-anim');
+            shelfLyricEl.classList.add('is-scrolling');
+          }
+        });
       }
     }
   }
@@ -525,7 +617,7 @@ const AuraInfoShelf = (() => {
     const shelves = $('infoShelfWrap');
     if (!dockWrap || !dock || !shelves) return;
 
-    if (!stateRef?.shelfPushDock) {
+    if (!stateRef?.shelfPushDock || stateRef?.dockPosition === 'left') {
       dockWrap.style.setProperty('--dock-push-x', '0px');
       return;
     }
@@ -546,6 +638,48 @@ const AuraInfoShelf = (() => {
     }
   }
 
+  function usesGoogleCalendar() {
+    // Preserve old backups while the experiment has no settings control.
+    return Boolean($('calGoogleIframeSwitch') && stateRef?.calendarUseGoogleIframe);
+  }
+
+  function syncCalendarMode() {
+    const useIframe = usesGoogleCalendar();
+    const builtin = $('calBuiltinView');
+    const iframeView = $('calIframeView');
+    const iframe = $('googleCalendarIframe');
+    if (builtin) builtin.hidden = useIframe;
+    if (iframeView) iframeView.hidden = !useIframe;
+    if (!useIframe) iframe?.removeAttribute('src');
+    if (useIframe && iframe && !iframe.getAttribute('src')) {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      iframe.src = `https://calendar.google.com/calendar/embed?showTitle=0&showPrint=0&showCalendars=0&ctz=${encodeURIComponent(tz)}`;
+    }
+  }
+
+  function syncMediaShelfControls() {
+    const wrap = $('mediaShelfControls');
+    const prevBtn = $('shelfMediaPrevBtn');
+    const playBtn = $('shelfMediaPlayBtn');
+    const nextBtn = $('shelfMediaNextBtn');
+    if (!wrap || !prevBtn || !playBtn || !nextBtn) return;
+    const showPrev = Boolean(stateRef?.mediaShelfShowPrev);
+    const showPlay = Boolean(stateRef?.mediaShelfShowPlay);
+    const showNext = Boolean(stateRef?.mediaShelfShowNext);
+    prevBtn.hidden = !showPrev;
+    playBtn.hidden = !showPlay;
+    nextBtn.hidden = !showNext;
+    wrap.hidden = !(showPrev || showPlay || showNext);
+  }
+
+  function getMediaArtist(tab, meta) {
+    let host = 'Chrome';
+    try {
+      host = tab?.url ? new URL(tab.url).hostname : 'Chrome';
+    } catch { /* ignore */ }
+    return meta?.artist || host || AuraI18n.t('mediaArtistUnknown', 'Unknown');
+  }
+
   function renderMediaUI(tab, meta) {
     const anchor = $('mediaShelfAnchor');
 
@@ -559,20 +693,17 @@ const AuraInfoShelf = (() => {
     anchor.hidden = false;
 
     const title = meta?.title || tab.title || AuraI18n.t('mediaPlaying', 'Media');
-    let host = 'Chrome';
-    try {
-      host = tab.url ? new URL(tab.url).hostname : 'Chrome';
-    } catch { /* ignore */ }
-    const artist = meta?.artist || host || AuraI18n.t('mediaArtistUnknown', 'Unknown');
+    const artist = getMediaArtist(tab, meta);
 
-    const showShelfLyrics = Boolean(stateRef?.mediaShelfShowLyrics);
-    $('infoMediaText').textContent = showShelfLyrics ? `${title} · ${artist}` : title;
     $('mediaPopTitle').textContent = title;
     $('mediaPopArtist').textContent = artist;
 
     const paused = Boolean(meta?.paused);
     $('infoEqBars').classList.toggle('is-paused', paused);
     $('mediaPlayPauseIcon').textContent = paused ? 'play_arrow' : 'pause';
+    const shelfPlayIcon = $('shelfMediaPlayIcon');
+    if (shelfPlayIcon) shelfPlayIcon.textContent = paused ? 'play_arrow' : 'pause';
+    syncMediaShelfControls();
 
     const artWrap = $('mediaPopArt');
     const artSrc = meta?.artwork || tab.favIconUrl || '';
@@ -611,39 +742,167 @@ const AuraInfoShelf = (() => {
     requestAnimationFrame(updateDockPush);
   }
 
-  async function refreshMediaState() {
-    if (!chrome?.tabs?.query) return;
-    chrome.tabs.query({ audible: true }, async (audibleTabs) => {
-      if (audibleTabs && audibleTabs.length > 0) {
-        activeMediaTab = audibleTabs[0];
-        mediaMeta = await inspectTabMedia(activeMediaTab.id);
-        renderMediaUI(activeMediaTab, mediaMeta);
-      } else if (activeMediaTab) {
-        // Keep paused tab visible until closed
-        chrome.tabs.get(activeMediaTab.id, async (existingTab) => {
-          if (chrome.runtime.lastError || !existingTab) {
-            activeMediaTab = null;
-            mediaMeta = null;
-            renderMediaUI(null, null);
-          } else {
-            activeMediaTab = existingTab;
-            mediaMeta = await inspectTabMedia(existingTab.id);
-            renderMediaUI(activeMediaTab, mediaMeta);
-          }
-        });
-      } else {
-        renderMediaUI(null, null);
+  function updateMediaProgress() {
+    if (!activeMediaTab || !mediaMeta || !mediaProgressAnchor || document.hidden) return;
+    const elapsed = mediaProgressAnchor.paused ? 0 : Math.max(0, (Date.now() - mediaProgressAnchor.startedAt) / 1000);
+    const rate = Number.isFinite(mediaProgressAnchor.playbackRate) ? mediaProgressAnchor.playbackRate : 1;
+    const currentTime = Math.min(mediaProgressAnchor.duration || Infinity, Math.max(0, mediaProgressAnchor.currentTime + elapsed * rate));
+    if (Math.floor(currentTime) !== Math.floor(mediaMeta.currentTime)) {
+      mediaMeta = { ...mediaMeta, currentTime };
+      const range = $('mediaProgressRange');
+      if (!isSeeking && range) {
+        const duration = mediaMeta.duration || 0;
+        range.max = String(duration > 0 ? duration : 100);
+        range.value = String(duration > 0 ? currentTime : 0);
+        range.disabled = duration <= 0;
+        const pct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+        range.style.setProperty('--pct', `${pct}%`);
       }
+      $('mediaElapsedTime').textContent = formatDuration(currentTime);
+      updateLyricsDisplay(mediaMeta.title || activeMediaTab.title, getMediaArtist(activeMediaTab, mediaMeta), mediaMeta);
+    }
+  }
+
+  function scheduleMediaProgressTick() {
+    if (mediaProgressTimer) clearTimeout(mediaProgressTimer);
+    mediaProgressTimer = null;
+    if (!activeMediaTab || !mediaMeta || document.hidden) return;
+    const delay = mediaMeta.paused ? MEDIA_CALIBRATION_INTERVAL : 1000;
+    mediaProgressTimer = setTimeout(() => {
+      mediaProgressTimer = null;
+      if (!mediaMeta || document.hidden) return;
+      if (!mediaMeta.paused) updateMediaProgress();
+      // DOM cues have no local timeline. Poll them only when actually displayed.
+      const interval = lyricsEnabled && mediaMeta.domLyric && !mediaMeta.paused
+        ? MEDIA_LYRIC_REFRESH_INTERVAL : MEDIA_CALIBRATION_INTERVAL;
+      // Timer ticks must not invalidate a slower inspection or queue another one.
+      if (!mediaRefreshInFlight && Date.now() - lastMediaCalibrationAt >= interval) refreshMediaState();
+      scheduleMediaProgressTick();
+    }, delay);
+  }
+
+  function clearActiveMedia() {
+    activeMediaTab = null;
+    mediaMeta = null;
+    mediaProgressAnchor = null;
+    if (mediaProgressTimer) clearTimeout(mediaProgressTimer);
+    mediaProgressTimer = null;
+    renderMediaUI(null, null);
+  }
+
+  function tabsGet(tabId) {
+    return new Promise((resolve) => {
+      chrome.tabs.get(tabId, (tab) => {
+        const error = chrome.runtime?.lastError;
+        resolve(error || !tab ? null : tab);
+      });
     });
+  }
+
+  function queryAudibleTabs() {
+    return new Promise((resolve) => {
+      chrome.tabs.query({ audible: true }, (tabs) => resolve(Array.isArray(tabs) ? tabs : []));
+    });
+  }
+
+  async function runMediaRefresh(generation) {
+    let candidate = null;
+    let meta = null;
+    try {
+      const audibleTabs = await queryAudibleTabs();
+      if (generation !== mediaRefreshGeneration || document.hidden) return;
+      candidate = audibleTabs[0] || null;
+      if (!candidate && activeMediaTab) candidate = await tabsGet(activeMediaTab.id);
+      if (generation !== mediaRefreshGeneration || document.hidden) return;
+      if (!candidate) {
+        clearActiveMedia();
+        return;
+      }
+      mediaInspectionTabId = candidate.id;
+      meta = await inspectTabMedia(candidate.id);
+      if (generation !== mediaRefreshGeneration || mediaRefreshQueued || document.hidden) return;
+      if (!meta && activeMediaTab?.id === candidate.id && mediaMeta) {
+        // A transient inspection failure must not erase a still valid paused player.
+        lastMediaCalibrationAt = Date.now();
+        scheduleMediaProgressTick();
+        return;
+      }
+      activeMediaTab = candidate;
+      mediaMeta = meta || {
+        title: candidate.title || '', artist: '', artwork: '', domLyric: '', paused: true,
+        currentTime: 0, duration: 0,
+      };
+      mediaProgressAnchor = {
+        tabId: candidate.id,
+        currentTime: Number(mediaMeta.currentTime) || 0,
+        duration: Number(mediaMeta.duration) || 0,
+        paused: Boolean(mediaMeta.paused),
+        playbackRate: Number.isFinite(mediaMeta.playbackRate) ? mediaMeta.playbackRate : 1,
+        startedAt: Date.now(),
+      };
+      lastMediaCalibrationAt = Date.now();
+      renderMediaUI(activeMediaTab, mediaMeta);
+      scheduleMediaProgressTick();
+    } finally {
+      mediaInspectionTabId = null;
+      mediaRefreshInFlight = false;
+      if (mediaRefreshQueued && !document.hidden) {
+        mediaRefreshQueued = false;
+        refreshMediaState();
+      }
+    }
+  }
+
+  function refreshMediaState() {
+    if (!globalThis.chrome?.tabs?.query || document.hidden) return;
+    if (mediaRefreshInFlight) {
+      mediaRefreshQueued = true;
+      mediaRefreshGeneration++;
+      return;
+    }
+    mediaRefreshQueued = false;
+    mediaRefreshInFlight = true;
+    const generation = ++mediaRefreshGeneration;
+    runMediaRefresh(generation).catch(() => {
+      if (generation === mediaRefreshGeneration && !activeMediaTab) clearActiveMedia();
+    });
+  }
+
+  function shouldRefreshForTabUpdate(tabId, changeInfo, tab) {
+    const keys = Object.keys(changeInfo || {});
+    if (activeMediaTab?.id === tabId || mediaInspectionTabId === tabId) {
+      return keys.some(key => ['audible', 'title', 'url', 'favIconUrl', 'mutedInfo'].includes(key));
+    }
+    return changeInfo?.audible === true || tab?.audible === true;
+  }
+
+  function handleVisibilityChange() {
+    if (document.hidden) {
+      if (mediaProgressTimer) clearTimeout(mediaProgressTimer);
+      mediaProgressTimer = null;
+      if (clockTimer) clearTimeout(clockTimer);
+      clockTimer = null;
+      return;
+    }
+    clockTimezone = null;
+    updateClockAndDate();
+    scheduleClockUpdate();
+    // Keep the last displayed position if the first inspection on resume fails.
+    if (mediaProgressAnchor && mediaMeta) {
+      mediaProgressAnchor.currentTime = mediaMeta.currentTime || 0;
+      mediaProgressAnchor.startedAt = Date.now();
+    }
+    refreshMediaState();
   }
 
   function init(state) {
     stateRef = state;
+    lyricsEnabled = Boolean(state.mediaShowLyrics);
+    renderedClockDateKey = null;
+    renderedClockFormatKey = null;
+    clockTimezone = null;
     updateClockAndDate();
-    setInterval(() => {
-      updateClockAndDate();
-      if (activeMediaTab) refreshMediaState();
-    }, 1000);
+    scheduleClockUpdate();
 
     $('clockPillBtn').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -713,6 +972,19 @@ const AuraInfoShelf = (() => {
       });
     }
 
+    $('shelfMediaPrevBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      controlTabMedia('prev');
+    });
+    $('shelfMediaPlayBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      controlTabMedia('toggle');
+    });
+    $('shelfMediaNextBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      controlTabMedia('next');
+    });
+
     $('mediaJumpBtn').addEventListener('click', () => {
       if (!activeMediaTab || !chrome.tabs?.update) return;
       chrome.tabs.update(activeMediaTab.id, { active: true });
@@ -732,7 +1004,8 @@ const AuraInfoShelf = (() => {
       // The scrim stays in the event path even when its button just closed it.
       if (path.includes($('transferScrim')) || path.includes($('linkDialogScrim')) ||
           path.includes($('itemContextMenu')) || path.includes($('linkSaveNotice'))) return;
-      closePopover({ keepCalendar: path.includes($('settingsWindow')) || path.includes($('launcherSheet')) });
+      closePopover({ keepCalendar: path.includes($('settingsWindow')) || path.includes($('launcherSheet')) ||
+        path.includes($('keepWindow')) });
     });
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -746,15 +1019,18 @@ const AuraInfoShelf = (() => {
     if (typeof chrome !== 'undefined' && chrome.tabs) {
       syncSpectrumButton();
       refreshMediaState();
-      chrome.tabs.onUpdated?.addListener(() => refreshMediaState());
+      chrome.tabs.onUpdated?.addListener((tabId, changeInfo, tab) => {
+        if (shouldRefreshForTabUpdate(tabId, changeInfo, tab)) refreshMediaState();
+      });
       chrome.tabs.onRemoved?.addListener((tabId) => {
-        if (activeMediaTab && activeMediaTab.id === tabId) {
-          activeMediaTab = null;
-          mediaMeta = null;
-          renderMediaUI(null, null);
-        }
+        // A pending query can still select a closing tab before its id is known.
+        const selecting = mediaRefreshInFlight && mediaInspectionTabId === null;
+        if (!selecting && tabId !== activeMediaTab?.id && tabId !== mediaInspectionTabId) return;
+        if (activeMediaTab && activeMediaTab.id === tabId) clearActiveMedia();
+        refreshMediaState();
       });
     }
+    document.addEventListener('visibilitychange', handleVisibilityChange);
   }
 
   function syncSpectrumButton() {
@@ -772,11 +1048,23 @@ const AuraInfoShelf = (() => {
 
   function refresh(state) {
     stateRef = state;
+    const wasEnabled = lyricsEnabled;
+    lyricsEnabled = Boolean(state.mediaShowLyrics);
+    if (wasEnabled && !lyricsEnabled) {
+      for (const controller of lyricsPending.values()) controller.abort();
+      lyricsPending.clear();
+    }
+    if (!wasEnabled && lyricsEnabled && (activeMediaTab || mediaRefreshInFlight)) refreshMediaState();
     updateClockAndDate();
+    scheduleClockUpdate();
     syncSpectrumButton();
+    syncMediaShelfControls();
     if (activeMediaTab) renderMediaUI(activeMediaTab, mediaMeta);
     updateDockPush();
-    if (activePopover === 'calendar') renderCalendar(null);
+    if (activePopover === 'calendar') {
+      syncCalendarMode();
+      if (!usesGoogleCalendar()) renderCalendar(null);
+    }
   }
 
   return { init, refresh, bindPopoverLayer, closePopover, updateDockPush };

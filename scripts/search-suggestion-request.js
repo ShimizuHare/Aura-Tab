@@ -9,7 +9,7 @@ const LOCALE_MARKETS = Object.freeze({
 
 function createSuggestionUrl(engine, query, locale = 'zh-CN') {
   const q = String(query || '').trim();
-  const market = LOCALE_MARKETS[locale] || LOCALE_MARKETS['zh-CN'];
+  const market = LOCALE_MARKETS[locale === 'ja-kanji' ? 'ja' : locale] || LOCALE_MARKETS['zh-CN'];
   const params = new URLSearchParams();
 
   if (engine === 'bing') {

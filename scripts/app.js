@@ -40,7 +40,14 @@
   let failedLinkOperation = null;
   const settingsController = AuraSettings.create({
     storage: AuraStorage,
-    onChange: (keys) => { if (settingsReady) void applySettingsChanges(keys).catch(reportSettingsError); },
+    onChange: (keys) => {
+      if (settingsReady) void applySettingsChanges(keys).catch(reportSettingsError);
+      else if (state && currentWpSrc) {
+        // The local image can be on screen while translations are still pending.
+        discardStaleStartupWallpaper();
+        if (keys.includes('wallpaperBlur') || keys.includes('wallpaperDim')) syncWallpaperSliders();
+      }
+    },
     onError: reportSettingsError,
     onSaved: () => $('settingsSaveNotice')?.remove(),
   });
@@ -105,6 +112,24 @@
   const settingsScrollbar = $('settingsScrollbar');
   const settingsScrollThumb = $('settingsScrollThumb');
   const settingsCloseBtn = $('settingsCloseBtn');
+  const settingsBackBtn = $('settingsBackBtn');
+  const settingsNavItems = document.querySelectorAll('#settingsNav .settings-nav__item');
+  const settingsPages = document.querySelectorAll('#settingsWindowBody .settings-page');
+  const keepWindow = $('keepWindow');
+  const keepTitleBar = $('keepTitleBar');
+  const keepWindowBody = $('keepWindowBody');
+  const keepResizeHandles = document.querySelectorAll('#keepWindow [data-resize]');
+  const keepCloseBtn = $('keepCloseBtn');
+  const googleKeepIframe = $('googleKeepIframe');
+  const onboardingOverlay = $('onboardingOverlay');
+  const onboardingTitle = $('onboardingTitle');
+  const onboardingSubtitle = $('onboardingSubtitle');
+  const onboardingPermStorage = $('onboardingPermStorage');
+  const onboardingPermTabs = $('onboardingPermTabs');
+  const onboardingPermScripting = $('onboardingPermScripting');
+  const onboardingPermExternal = $('onboardingPermExternal');
+  const onboardingAcceptBtn = $('onboardingAcceptBtn');
+  const onboardingAcceptLabel = $('onboardingAcceptLabel');
   const seedSwatches = document.querySelectorAll('.seed-swatch');
   const modePills = document.querySelectorAll('#modePills .mode-pill');
   const customAccentPicker = $('customAccentPicker');
@@ -112,6 +137,7 @@
   const monetSwitch = $('monetSwitch');
   const monetPaletteRow = $('monetPaletteRow');
   const logoSizeRange = $('logoSizeRange');
+  const shortcutIconSizeRange = $('shortcutIconSizeRange');
   const pageScaleRange = $('pageScaleRange');
   const glassBlurRange = $('glassBlurRange');
   const glassOpacityRange = $('glassOpacityRange');
@@ -123,10 +149,12 @@
   const spectrumActionRow = $('spectrumActionRow');
   const spectrumConnectBtn = $('spectrumConnectBtn');
   const spectrumConnectLabel = $('spectrumConnectLabel');
+  const spectrumStatusText = $('spectrumStatusText');
   const spectrumSliders = $('spectrumSliders');
   const spectrumOpacityRange = $('spectrumOpacityRange');
   const spectrumRadiusRange = $('spectrumRadiusRange');
   const linkTargetPills = document.querySelectorAll('#linkTargetPills .mode-pill');
+  const dockPositionPills = document.querySelectorAll('#dockPositionPills .mode-pill');
   const wallpaperTypeTabs = document.querySelectorAll('#wallpaperTypeTabs .icon-type-tab');
   const wpBingPanel = $('wpBingPanel');
   const wpAnimePanel = $('wpAnimePanel');
@@ -135,21 +163,26 @@
   const bingWallpaperTitle = $('bingWallpaperTitle');
   const refreshBingBtn = $('refreshBingBtn');
   const refreshAnimeBtn = $('refreshAnimeBtn');
+  const animeProgress = $('animeProgress');
   const wallpaperUrlInput = $('wallpaperUrlInput');
   const wallpaperFileInput = $('wallpaperFileInput');
   const wpBlurRange = $('wpBlurRange');
   const wpDimRange = $('wpDimRange');
   const timeFormatPills = document.querySelectorAll('#timeFormatPills .mode-pill');
   const showSecondsSwitch = $('showSecondsSwitch');
-  const calendarJapaneseEraRow = $('calendarJapaneseEraRow');
-  const calendarJapaneseEraSwitch = $('calendarJapaneseEraSwitch');
+  const calendarJapaneseEraRow = $('japaneseEraRow');
+  const calendarJapaneseEraSwitch = $('japaneseEraSwitch');
   const dateFormatDropdown = $('dateFormatDropdown');
   const dateFormatBtn = $('dateFormatBtn');
   const dateFormatLabel = $('dateFormatLabel');
   const dateFormatMenu = $('dateFormatMenu');
   const dateFormatOptions = document.querySelectorAll('#dateFormatMenu .md3e-dropdown__option');
   const mediaShowLyricsSwitch = $('mediaShowLyricsSwitch');
+  const mediaShelfLyricsRow = $('mediaShelfLyricsRow');
   const mediaShelfLyricsSwitch = $('mediaShelfLyricsSwitch');
+  const mediaShelfPrevSwitch = $('mediaShelfPrevSwitch');
+  const mediaShelfPlaySwitch = $('mediaShelfPlaySwitch');
+  const mediaShelfNextSwitch = $('mediaShelfNextSwitch');
   const mediaShelfWidthRange = $('mediaShelfWidthRange');
   const shelfPushDockSwitch = $('shelfPushDockSwitch');
   const cursorThemePills = document.querySelectorAll('#cursorThemePills .mode-pill');
@@ -159,7 +192,10 @@
   const calCnHolidaysSwitch = $('calCnHolidaysSwitch');
   const calSolarTermsSwitch = $('calSolarTermsSwitch');
   const calJpHolidaysSwitch = $('calJpHolidaysSwitch');
-  const langButtons = document.querySelectorAll('#langGrid .mode-pill');
+  const calGoogleIframeSwitch = $('calGoogleIframeSwitch');
+  const expGoogleKeepSwitch = $('expGoogleKeepSwitch');
+  const expDebugOnboardingSwitch = $('expDebugOnboardingSwitch');
+  const langRadios = document.querySelectorAll('#langRadioList .lang-radio-row');
 
   // Context Menu & Link Dialog
   const itemContextMenu = $('itemContextMenu');
@@ -257,7 +293,7 @@
   }
 
   function bindSliderFlush() {
-    [logoSizeRange, pageScaleRange, glassBlurRange, glassOpacityRange, dragIntensityRange, spectrumOpacityRange, spectrumRadiusRange, wpBlurRange, wpDimRange, mediaShelfWidthRange, cursorSizeRange].forEach((input) => {
+    [logoSizeRange, shortcutIconSizeRange, pageScaleRange, glassBlurRange, glassOpacityRange, dragIntensityRange, spectrumOpacityRange, spectrumRadiusRange, wpBlurRange, wpDimRange, mediaShelfWidthRange, cursorSizeRange].forEach((input) => {
       input.addEventListener('change', flushSliderSettings);
       input.addEventListener('pointerup', flushSliderSettings);
       input.addEventListener('keyup', flushSliderSettings);
@@ -299,18 +335,19 @@
     const has = (...fields) => fields.some((field) => changed.has(field));
     // Cancel even same-image refreshes before language loading can yield.
     if (has('_auraImportRevision')) ++wallpaperGeneration;
-    if (has('language')) await AuraI18n.load(state.language);
-    if (has('engine', 'language', 'searchSuggestionsEnabled')) {
-      invalidateSuggestions();
-      applyEngine(state.engine, false);
-    }
-    if (has('theme', 'seed', 'customAccent', 'monetEnabled', 'logoSize', 'pageScale', 'glassBlur', 'glassOpacity', 'mediaShelfWidth', 'cursorTheme', 'cursorSize', 'cursorPhysics')) applyAppearance(false);
-    if (has('links', 'linkTarget')) { renderDock(); renderLauncher(); }
+    if (has('engine', 'language', 'searchSuggestionsEnabled')) invalidateSuggestions();
+    if (has('engine')) applyEngine(state.engine, false);
+    if (has('theme', 'seed', 'customAccent', 'monetEnabled', 'logoSize', 'shortcutIconSize', 'pageScale', 'glassBlur', 'glassOpacity', 'mediaShelfWidth', 'cursorTheme', 'cursorSize', 'cursorPhysics', 'dockPosition')) applyAppearance(false, changed);
+    if (has('links', 'linkTarget')) renderDock();
+    if (has('links', 'linkTarget', 'expGoogleKeep')) renderLauncher(true);
+    if (has('expGoogleKeep') && !state.expGoogleKeep) closeKeepWindow();
     if (has('musicSpectrum') && !state.musicSpectrum && typeof AuraSpectrum !== 'undefined') AuraSpectrum.stopCapture();
     if (has('spectrumOpacity', 'spectrumRadius') && typeof AuraSpectrum !== 'undefined') AuraSpectrum.setOptions({ opacity: state.spectrumOpacity, radius: state.spectrumRadius });
     // Only synchronize the URL field when the committed URL itself changed.
-    syncSettingsUI(has('wallpaperUrl') && document.activeElement !== wallpaperUrlInput);
-    if (has('timeFormat', 'showSeconds', 'calendarJapaneseEra', 'dateFormat', 'calShowCnFestivals', 'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays', 'language', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'mediaShelfWidth', 'shelfPushDock', 'musicSpectrum', 'pageScale')) AuraInfoShelf.refresh(state);
+    syncSettingsUI(has('wallpaperUrl') && document.activeElement !== wallpaperUrlInput, changed);
+    if (has('timeFormat', 'showSeconds', 'calendarJapaneseEra', 'dateFormat', 'calShowCnFestivals', 'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays', 'calendarUseGoogleIframe', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext', 'shelfPushDock', 'musicSpectrum')) AuraInfoShelf.refresh(state);
+    else if (has('mediaShelfWidth', 'dockPosition', 'pageScale')) AuraInfoShelf.updateDockPush();
+    if (has('language')) void refreshLanguage().catch(reportSettingsError);
     if (has('wallpaperBlur', 'wallpaperDim')) syncWallpaperSliders();
     if (has('wallpaperType', 'wallpaperUrl', 'bingWallpaperUrl', 'animeWallpaperUrl')) {
       await applyWallpaper(false, { remote: true });
@@ -477,15 +514,19 @@
     if (persist) void persistSettings(['engine']);
   }
 
-  function applyAppearance(persist = true) {
-    rootEl.setAttribute('data-theme', state.theme);
-    rootEl.setAttribute('data-seed', state.seed);
-    rootEl.style.setProperty('--logo-height', `${state.logoSize || 46}px`);
-    rootEl.style.setProperty('--page-scale', String((state.pageScale || 100) / 100));
-    rootEl.style.setProperty('--glass-blur', `${state.glassBlur ?? 28}px`);
-    rootEl.style.setProperty('--glass-opacity', `${state.glassOpacity ?? 78}%`);
-    rootEl.style.setProperty('--media-shelf-width', `${state.mediaShelfWidth || 230}px`);
-    if (typeof AuraCursor !== 'undefined') AuraCursor.refresh(state);
+  function applyAppearance(persist = true, changed = null) {
+    const has = key => !changed || changed.has(key);
+    if (has('theme')) rootEl.setAttribute('data-theme', state.theme);
+    if (has('dockPosition')) rootEl.setAttribute('data-dock-position', state.dockPosition || 'center');
+    if (has('seed')) rootEl.setAttribute('data-seed', state.seed);
+    if (has('logoSize')) rootEl.style.setProperty('--logo-height', `${state.logoSize || 46}px`);
+    if (has('shortcutIconSize')) rootEl.style.setProperty('--shortcut-icon-size', `${state.shortcutIconSize || 26}px`);
+    if (has('pageScale')) rootEl.style.setProperty('--page-scale', String((state.pageScale || 100) / 100));
+    if (has('glassBlur')) rootEl.style.setProperty('--glass-blur', `${state.glassBlur ?? 28}px`);
+    if (has('glassOpacity')) rootEl.style.setProperty('--glass-opacity', `${state.glassOpacity ?? 78}%`);
+    if (has('mediaShelfWidth')) rootEl.style.setProperty('--media-shelf-width', `${state.mediaShelfWidth || 230}px`);
+    if (typeof AuraCursor !== 'undefined' && (has('theme') || has('cursorSize') || has('cursorTheme') || has('cursorPhysics'))) AuraCursor.refresh(state);
+    if (!has('theme') && !has('seed') && !has('customAccent') && !has('monetEnabled')) return;
 
     seedSwatches.forEach((el) => {
       el.classList.toggle('is-active', !state.customAccent && !state.monetEnabled && el.dataset.seed === state.seed);
@@ -505,10 +546,11 @@
   }
 
   function getActiveWallpaperSrc() {
-    if (state.wallpaperType === 'bing') return state.bingWallpaperUrl || '';
-    if (state.wallpaperType === 'anime') return state.animeWallpaperUrl || '';
-    if (state.wallpaperType === 'custom') return state.wallpaperUrl || '';
-    return '';
+    let src;
+    if (state.wallpaperType === 'bing') src = state.bingWallpaperUrl;
+    else if (state.wallpaperType === 'anime') src = state.animeWallpaperUrl;
+    else if (state.wallpaperType === 'custom') src = state.wallpaperUrl;
+    return typeof src === 'string' ? src : '';
   }
 
   async function runMonetExtraction(forceApply = false, remote = false) {
@@ -575,6 +617,8 @@
 
   async function fetchAnimeWallpaper(force, generation) {
     if (!force && state.animeWallpaperUrl) return;
+    if (animeProgress) animeProgress.hidden = false;
+    if (refreshAnimeBtn) refreshAnimeBtn.disabled = true;
     try {
       const res = await fetch(`https://api.mtyqx.cn/tapi/random.php?t=${Date.now()}`);
       if (!res.ok) return;
@@ -599,6 +643,11 @@
       }
     } catch {
       // Keep the last good image. A random URL would change on reload.
+    } finally {
+      if (generation === wallpaperGeneration || state.wallpaperType !== 'anime') {
+        if (animeProgress) animeProgress.hidden = true;
+        if (refreshAnimeBtn) refreshAnimeBtn.disabled = false;
+      }
     }
   }
 
@@ -612,8 +661,91 @@
     rootEl.style.setProperty('--wp-dim', String((state.wallpaperDim ?? 16) / 100));
   }
 
-  async function applyWallpaper(persist = true, { remote = false, force = false, recolor = persist, restoring = false } = {}) {
+  // Local User Timing entries only. Start 0 is navigation; no resource or query data.
+  function measurePage(name, start = 0) {
+    try { globalThis.performance?.measure?.(`aura:${name}`, { start }); }
+    catch { /* Optional diagnostics must never block initialization. */ }
+  }
+
+  // A startup load and the regular wallpaper pass share the same image and callbacks.
+  function loadWallpaperSlot(src, initial) {
+    const nextSlot = activeWpSlot === 'A' ? 'B' : 'A';
+    const nextImg = nextSlot === 'A' ? wallpaperImgA : wallpaperImgB;
+    if (src === currentWpSrc) {
+      // The cached image may be ready before its queued load event runs.
+      if (nextImg.onload && nextImg.complete && nextImg.naturalWidth > 0 && nextImg.src === src) {
+        nextImg.onload();
+      }
+      return;
+    }
+    currentWpSrc = src;
+    const prevImg = activeWpSlot === 'A' ? wallpaperImgA : wallpaperImgB;
+    const isCurrent = () => nextImg.onload === reveal && currentWpSrc === src && getActiveWallpaperSrc() === src;
+    function reveal() {
+      // decode(), load and the complete fast path can all win this race.
+      if (!isCurrent()) return;
+      nextImg.onload = nextImg.onerror = null;
+      if (initial) {
+        bodyEl.classList.add('is-wallpaper-starting');
+        syncWallpaperSliders();
+        // Keep transitions disabled through the first painted frame, never delay the image.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          bodyEl.classList.remove('is-wallpaper-starting');
+        }));
+      }
+      activeWpSlot = nextSlot;
+      nextImg.classList.add('is-visible');
+      prevImg.classList.remove('is-visible');
+      wallpaperLayer.hidden = false;
+      bodyEl.classList.add('has-wallpaper');
+      if (initial) measurePage('wallpaper-show-request');
+      if (state.wallpaperType === 'anime' && nextImg.naturalWidth > 0) void transferUI?.wallpaperReady();
+    }
+    nextImg.onload = reveal;
+    nextImg.onerror = () => {
+      if (!isCurrent()) return;
+      nextImg.onload = nextImg.onerror = null;
+      currentWpSrc = prevImg.classList.contains('is-visible') ? prevImg.src : '';
+      if (!currentWpSrc) {
+        wallpaperLayer.hidden = true;
+        bodyEl.classList.remove('has-wallpaper');
+      }
+    };
+    const local = src.startsWith('data:image/');
+    if (!local || nextImg.src !== src || (nextImg.complete && !nextImg.naturalWidth)) {
+      nextImg.src = src;
+    }
+    if (nextImg.complete && nextImg.naturalWidth > 0) {
+      reveal();
+    } else if (initial && local) {
+      // load/error remain authoritative if decoding is interrupted.
+      const start = globalThis.performance?.now();
+      void nextImg.decode().then(() => {
+        if (currentWpSrc === src && nextImg.src === src) measurePage('wallpaper-decode', start);
+        reveal();
+      }, () => {});
+    }
+  }
+
+  function discardStaleStartupWallpaper() {
+    if (!currentWpSrc || currentWpSrc === getActiveWallpaperSrc()) return;
+    currentWpSrc = '';
+    wallpaperLayer.hidden = true;
+    bodyEl.classList.remove('has-wallpaper');
+    for (const img of [wallpaperImgA, wallpaperImgB]) {
+      img.onload = img.onerror = null;
+      img.classList.remove('is-visible');
+      img.removeAttribute('src');
+    }
+    activeWpSlot = 'A';
+  }
+
+  async function applyWallpaper(persist = true, { remote = false, force = false, recolor = persist, restoring = false, initial = false } = {}) {
+    if (!initial) bodyEl.classList.remove('is-wallpaper-starting');
     const generation = ++wallpaperGeneration;
+    // A restored or remote image can replace a refresh without starting a new fetch.
+    if (animeProgress) animeProgress.hidden = true;
+    if (refreshAnimeBtn) refreshAnimeBtn.disabled = false;
     const startingAccent = state.customAccent;
     const previousSrc = getActiveWallpaperSrc();
     let refreshed = false;
@@ -638,37 +770,15 @@
     if (src) {
       clearTimeout(wpFadeTimer);
       wallpaperLayer.classList.remove('is-fading-out');
-      wallpaperLayer.hidden = false;
-      bodyEl.classList.add('has-wallpaper');
-
-      if (src !== currentWpSrc) {
-        currentWpSrc = src;
-        const nextSlot = activeWpSlot === 'A' ? 'B' : 'A';
-        const nextImg = nextSlot === 'A' ? wallpaperImgA : wallpaperImgB;
-        const prevImg = activeWpSlot === 'A' ? wallpaperImgA : wallpaperImgB;
-
-        const reveal = () => {
-          // Reapplying the same URL while it loads must keep its reveal callback.
-          if (currentWpSrc !== src || getActiveWallpaperSrc() !== src) return;
-          activeWpSlot = nextSlot;
-          nextImg.classList.add('is-visible');
-          prevImg.classList.remove('is-visible');
-          if (state.wallpaperType === 'anime' && nextImg.naturalWidth > 0) void transferUI?.wallpaperReady();
-        };
-
-        nextImg.onload = reveal;
-        nextImg.onerror = reveal;
-        // An imported anime image can still be decoded in the other slot.
-        // Reuse it directly instead of reassigning the same large Data URL.
-        if (state.wallpaperType === 'anime' && src.startsWith('data:') &&
-            nextImg.complete && nextImg.naturalWidth > 0 && nextImg.src === src) {
-          reveal();
-        } else {
-          nextImg.src = src;
-          if (nextImg.complete && nextImg.naturalWidth > 0) requestAnimationFrame(reveal);
-        }
+      // Manual changes need the transparent layer in place before the fade starts.
+      if (!initial) {
+        wallpaperLayer.hidden = false;
+        bodyEl.classList.add('has-wallpaper');
       }
+      loadWallpaperSlot(src, initial);
     } else {
+      // A hidden startup image has no fade-out timer to release its callbacks.
+      if (wallpaperLayer.hidden) discardStaleStartupWallpaper();
       currentWpSrc = '';
       bodyEl.classList.remove('has-wallpaper');
       if (!wallpaperLayer.hidden) {
@@ -794,77 +904,160 @@
     });
   }
 
-  function renderLauncher() {
-    const query = launcherFilterInput.value.trim().toLowerCase();
-    const filtered = state.links.filter(
-      (l) => !query || l.name.toLowerCase().includes(query) || l.url.toLowerCase().includes(query)
-    );
+  let launcherDirty = true;
+  let launcherTiles = null;
+  let launcherQuery = null;
+  let launcherKeep = null;
 
-    launcherGrid.replaceChildren();
-    launcherEmpty.hidden = filtered.length > 0;
+  function createKeepTile() {
+    const keepTile = document.createElement('button');
+    keepTile.type = 'button';
+    keepTile.className = 'launcher-tile launcher-tile--builtin';
+    keepTile.style.setProperty('--i', '0');
 
-    filtered.forEach((link, idx) => {
-      const tile = document.createElement('a');
-      tile.className = 'launcher-tile';
-      tile.href = normalizeUrl(link.url);
-      if (state.linkTarget === 'blank') {
-        tile.target = '_blank';
-        tile.rel = 'noopener noreferrer';
-      }
-      tile.style.setProperty('--i', String(idx));
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'launcher-tile__icon';
+    iconWrap.setAttribute('style', `--item-bg: ${ICON_COLORS.amber.bg}; --item-fg: ${ICON_COLORS.amber.fg};`);
+    const ic = document.createElement('md-icon');
+    ic.textContent = 'lightbulb';
+    iconWrap.appendChild(ic);
 
-      if (link.pinned) {
-        const pinBadge = document.createElement('span');
-        pinBadge.className = 'launcher-tile__pin';
-        const pinIcon = document.createElement('md-icon');
-        pinIcon.textContent = 'keep';
-        pinIcon.style.fontSize = '12px';
-        pinBadge.appendChild(pinIcon);
-        tile.appendChild(pinBadge);
-      }
+    const label = document.createElement('span');
+    label.className = 'launcher-tile__name';
+    label.textContent = AuraI18n.t('keepWindowTitle', 'Google Keep');
 
-      const moreBtn = document.createElement('button');
-      moreBtn.type = 'button';
-      moreBtn.className = 'launcher-tile__more';
-      const moreIcon = document.createElement('md-icon');
-      moreIcon.textContent = 'more_vert';
-      moreBtn.appendChild(moreIcon);
-      moreBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = moreBtn.getBoundingClientRect();
-        openContextMenu(rect.left, rect.bottom + 4, link.id, moreBtn);
-      });
-
-      const iconWrap = document.createElement('div');
-      iconWrap.className = 'launcher-tile__icon';
-      const { style, node } = buildLinkIconContent(link, 'launcher-tile__img', 'launcher-tile__monogram');
-      iconWrap.setAttribute('style', style);
-      iconWrap.appendChild(node);
-
-      const label = document.createElement('span');
-      label.className = 'launcher-tile__name';
-      label.textContent = link.name;
-
-      tile.append(moreBtn, iconWrap, label);
-
-      tile.addEventListener('click', (e) => {
-        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        triggerAndroid12Launch(link, iconWrap, tile.href);
-      });
-
-      tile.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        openContextMenu(e.clientX, e.clientY, link.id, tile);
-      });
-
-      launcherGrid.appendChild(tile);
+    keepTile.append(iconWrap, label);
+    keepTile.addEventListener('click', () => {
+      toggleLauncher(false, { restoreFocus: false });
+      openKeepWindow();
     });
+    return keepTile;
+  }
+
+  function createLauncherTile(link) {
+    const tile = document.createElement('a');
+    tile.className = 'launcher-tile';
+    tile.href = normalizeUrl(link.url);
+
+    if (link.pinned) {
+      const pinBadge = document.createElement('span');
+      pinBadge.className = 'launcher-tile__pin';
+      const pinIcon = document.createElement('md-icon');
+      pinIcon.textContent = 'keep';
+      pinIcon.style.fontSize = '12px';
+      pinBadge.appendChild(pinIcon);
+      tile.appendChild(pinBadge);
+    }
+
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'launcher-tile__more';
+    const moreIcon = document.createElement('md-icon');
+    moreIcon.textContent = 'more_vert';
+    moreBtn.appendChild(moreIcon);
+    moreBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = moreBtn.getBoundingClientRect();
+      openContextMenu(rect.left, rect.bottom + 4, link.id, moreBtn);
+    });
+
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'launcher-tile__icon';
+    const { style, node } = buildLinkIconContent(link, 'launcher-tile__img', 'launcher-tile__monogram');
+    iconWrap.setAttribute('style', style);
+    iconWrap.appendChild(node);
+
+    const label = document.createElement('span');
+    label.className = 'launcher-tile__name';
+    label.textContent = link.name;
+
+    tile.append(moreBtn, iconWrap, label);
+
+    tile.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      triggerAndroid12Launch(link, iconWrap, tile.href);
+    });
+
+    tile.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openContextMenu(e.clientX, e.clientY, link.id, tile);
+    });
+    return tile;
+  }
+
+  function renderLauncher(invalidate = false) {
+    if (invalidate) launcherDirty = true;
+    if (!launcherOpen) return;
+    const query = launcherFilterInput.value.trim().toLowerCase();
+    if (!launcherDirty && query === launcherQuery) return;
+    const first = !launcherTiles;
+    const started = first ? globalThis.performance?.now() : 0;
+    if (launcherDirty) {
+      const next = new Map();
+      // Only compare on data changes, never on each keystroke. Do not stringify image URLs.
+      for (const link of state.links) {
+        const old = launcherTiles?.get(link.id);
+        const prev = old?.link;
+        const reuse = prev && prev.name === link.name && prev.url === link.url &&
+          prev.pinned === link.pinned && prev.iconType === link.iconType &&
+          prev.iconValue === link.iconValue && prev.iconColor === link.iconColor &&
+          JSON.stringify(prev.lawniconDef) === JSON.stringify(link.lawniconDef);
+        const tile = reuse ? old.tile : createLauncherTile(link);
+        if (state.linkTarget === 'blank' && tile.target !== '_blank') {
+          tile.target = '_blank';
+          tile.rel = 'noopener noreferrer';
+        } else if (state.linkTarget !== 'blank' && tile.target) {
+          tile.removeAttribute('target');
+          tile.removeAttribute('rel');
+        }
+        next.set(link.id, reuse ? old : { link, tile, name: link.name.toLowerCase(), url: link.url.toLowerCase() });
+      }
+      // A saved preference alone must not reactivate a withdrawn experiment.
+      launcherKeep = expGoogleKeepSwitch && state.expGoogleKeep ? createKeepTile() : null;
+      launcherTiles = next;
+      const nodes = Array.from(next.values(), entry => entry.tile);
+      if (launcherKeep) nodes.unshift(launcherKeep);
+      if (first) {
+        launcherGrid.replaceChildren(...nodes);
+      } else {
+        // Keep unchanged links attached so editing a neighbour preserves focus.
+        const retained = new Set(nodes);
+        for (const tile of Array.from(launcherGrid.children)) {
+          if (!retained.has(tile)) launcherGrid.removeChild(tile);
+        }
+        nodes.forEach((tile, index) => {
+          const current = launcherGrid.children[index];
+          if (current !== tile) launcherGrid.insertBefore(tile, current || null);
+        });
+      }
+      launcherDirty = false;
+    }
+    let visible = 0;
+    if (launcherKeep) {
+      launcherKeep.hidden = !['google keep', '笔记', 'メモ'].some(label => label.includes(query));
+      if (!launcherKeep.hidden) visible++;
+    }
+    for (const entry of launcherTiles.values()) {
+      const hidden = query !== '' && !entry.name.includes(query) && !entry.url.includes(query);
+      if (entry.tile.hidden !== hidden) entry.tile.hidden = hidden;
+      if (!hidden) {
+        if (entry.index !== visible) entry.tile.style.setProperty('--i', String(visible));
+        entry.index = visible++;
+      }
+    }
+    launcherQuery = query;
+    launcherEmpty.hidden = visible > 0;
+    if (first) measurePage('launcher-first-build', started);
   }
 
   function settingsVisible() {
     return !settingsWindow.hidden && !settingsWindow.classList.contains('is-closing');
+  }
+
+  function keepVisible() {
+    return keepWindow && !keepWindow.hidden && !keepWindow.classList.contains('is-closing');
   }
 
   // Only open panels participate. Re-rank their root stacking contexts between
@@ -873,6 +1066,7 @@
   const panelOrder = [];
 
   function setPanelFront(panel, visible = true) {
+    if (!panel) return;
     if (visible && panelOrder.at(-1) === panel) return;
     const index = panelOrder.indexOf(panel);
     if (index >= 0) panelOrder.splice(index, 1);
@@ -919,15 +1113,34 @@
     setPanelFront(settingsWindow);
   }
 
+  function activateKeep() {
+    if (!keepVisible() || !linkDialogScrim.hidden) return;
+    AuraInfoShelf.closePopover({ keepCalendar: true });
+    setPanelFront(keepWindow);
+  }
+
   function activateLauncher() {
     if (!launcherOpen || !linkDialogScrim.hidden) return;
     AuraInfoShelf.closePopover({ keepCalendar: true });
     setPanelFront(launcherSheet);
   }
 
-  // Draggable & Resizable ChromeOS Settings Window with 3D Tilt & Parallax
-  let cancelSettingsGesture;
-  function initWindowDragAndResize() {
+  // Reusable Draggable & Resizable ChromeOS Window Controller with 3D Tilt & Parallax
+  function attachChromeOSWindowControls({
+    win,
+    titleBar,
+    body,
+    resizeHandles,
+    closeBtnSelector,
+    backBtnSelector,
+    scrollbar,
+    scrollThumb,
+    isVisible,
+    iframeEl,
+    minW = 390,
+    minH = 360,
+  }) {
+    if (!win || !titleBar || !body) return { cancelGesture: () => {}, updateScrollbar: () => {} };
     let owner = null;
     let pointerId = null;
     let startX = 0;
@@ -948,9 +1161,9 @@
         const maxRotX = 12 * mult;
         const rotY = Math.max(-maxRotY, Math.min(maxRotY, vx * 0.45 * mult));
         const rotX = Math.max(-maxRotX, Math.min(maxRotX, -vy * 0.4 * mult));
-        settingsWindow.style.transform = `perspective(1100px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(1.012)`;
+        win.style.transform = `perspective(1100px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(1.012)`;
       } else {
-        settingsWindow.style.transform = '';
+        win.style.transform = '';
       }
 
       if (state.dragParallax) {
@@ -958,29 +1171,30 @@
         const maxPy = 12 * mult;
         const px = Math.max(-maxPx, Math.min(maxPx, -vx * 0.35 * mult));
         const py = Math.max(-maxPy, Math.min(maxPy, -vy * 0.3 * mult));
-        settingsWindowBody.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
-        settingsWindowBody.querySelectorAll('.settings-card').forEach((card, i) => {
+        body.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+        body.querySelectorAll('.settings-card').forEach((card, i) => {
           const depth = 1 + i * 0.18;
           card.style.transform = `translate3d(${(px * 0.35 * depth).toFixed(1)}px, ${(py * 0.35 * depth).toFixed(1)}px, 0)`;
         });
       } else {
-        settingsWindowBody.style.transform = '';
-        settingsWindowBody.querySelectorAll('.settings-card').forEach((c) => { c.style.transform = ''; });
+        body.style.transform = '';
+        body.querySelectorAll('.settings-card').forEach((c) => { c.style.transform = ''; });
       }
     }
 
     function resetDragEffects() {
-      settingsWindow.classList.remove('is-dragging');
-      settingsWindow.style.transform = '';
-      settingsWindowBody.style.transform = '';
-      settingsWindowBody.querySelectorAll('.settings-card').forEach((c) => { c.style.transform = ''; });
+      win.classList.remove('is-dragging');
+      win.style.transform = '';
+      body.style.transform = '';
+      body.querySelectorAll('.settings-card').forEach((c) => { c.style.transform = ''; });
     }
 
     function startGesture(control, e) {
-      if (owner || e.button !== 0 || !settingsVisible()) return false;
+      if (owner || e.button !== 0 || !isVisible()) return false;
       control.setPointerCapture(e.pointerId);
       owner = control;
       pointerId = e.pointerId;
+      if (iframeEl) iframeEl.style.pointerEvents = 'none';
       return true;
     }
 
@@ -990,14 +1204,14 @@
       owner = null;
       pointerId = null;
       clearTimeout(settleTimer);
-      if (control === settingsTitleBar) resetDragEffects();
+      if (iframeEl) iframeEl.style.pointerEvents = '';
+      if (control === titleBar) resetDragEffects();
       if (control.hasPointerCapture(id)) control.releasePointerCapture(id);
     }
 
-    cancelSettingsGesture = finishGesture;
     window.addEventListener('blur', finishGesture);
-    for (const control of [settingsTitleBar, ...settingsResizeHandles]) {
-      const end = e => {
+    for (const control of [titleBar, ...resizeHandles]) {
+      const end = (e) => {
         if (owner === control && e.pointerId === pointerId) finishGesture();
       };
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
@@ -1005,24 +1219,26 @@
       }
     }
 
-    settingsTitleBar.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('#settingsCloseBtn') || !startGesture(settingsTitleBar, e)) return;
-      const rect = settingsWindow.getBoundingClientRect();
+    titleBar.addEventListener('pointerdown', (e) => {
+      if ((closeBtnSelector && e.target.closest(closeBtnSelector)) ||
+          (backBtnSelector && e.target.closest(backBtnSelector)) ||
+          !startGesture(titleBar, e)) return;
+      const rect = win.getBoundingClientRect();
       startX = e.clientX;
       startY = e.clientY;
       lastX = e.clientX;
       lastY = e.clientY;
       origLeft = rect.left;
       origTop = rect.top;
-      settingsWindow.classList.add('is-dragging');
+      win.classList.add('is-dragging');
     });
 
-    settingsTitleBar.addEventListener('pointermove', (e) => {
-      if (owner !== settingsTitleBar || e.pointerId !== pointerId) return;
-      const maxL = window.innerWidth - settingsWindow.offsetWidth - 8;
-      const maxT = window.innerHeight - settingsWindow.offsetHeight - 8;
-      settingsWindow.style.left = `${Math.max(8, Math.min(maxL, origLeft + (e.clientX - startX)))}px`;
-      settingsWindow.style.top = `${Math.max(8, Math.min(maxT, origTop + (e.clientY - startY)))}px`;
+    titleBar.addEventListener('pointermove', (e) => {
+      if (owner !== titleBar || e.pointerId !== pointerId) return;
+      const maxL = window.innerWidth - win.offsetWidth - 8;
+      const maxT = window.innerHeight - win.offsetHeight - 8;
+      win.style.left = `${Math.max(8, Math.min(maxL, origLeft + (e.clientX - startX)))}px`;
+      win.style.top = `${Math.max(8, Math.min(maxT, origTop + (e.clientY - startY)))}px`;
 
       const vx = e.clientX - lastX;
       const vy = e.clientY - lastY;
@@ -1032,50 +1248,49 @@
       applyDragEffects(vx, vy);
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
-        if (owner === settingsTitleBar) applyDragEffects(0, 0);
+        if (owner === titleBar) applyDragEffects(0, 0);
       }, 90);
     });
 
     let resizeDir = '';
-    const MIN_W = 390;
-    const MIN_H = 360;
 
-    function updateSettingsScrollbar() {
-      if (!settingsScrollbar || !settingsScrollThumb) return;
-      const { scrollTop, scrollHeight, clientHeight } = settingsWindowBody;
+    function updateScrollbar() {
+      if (!scrollbar || !scrollThumb) return;
+      const { scrollTop, scrollHeight, clientHeight } = body;
       if (scrollHeight <= clientHeight + 2) {
-        settingsScrollbar.hidden = true;
+        scrollbar.hidden = true;
         return;
       }
-      settingsScrollbar.hidden = false;
-      const trackH = settingsScrollbar.clientHeight || (clientHeight - 24);
+      scrollbar.hidden = false;
+      const trackH = scrollbar.clientHeight || (clientHeight - 24);
       const thumbH = Math.max(28, (clientHeight / scrollHeight) * trackH);
       const maxScroll = scrollHeight - clientHeight;
       const maxTop = trackH - thumbH;
       const thumbTop = maxScroll > 0 ? (scrollTop / maxScroll) * maxTop : 0;
-      settingsScrollThumb.style.height = `${thumbH.toFixed(1)}px`;
-      settingsScrollThumb.style.transform = `translateY(${thumbTop.toFixed(1)}px)`;
+      scrollThumb.style.height = `${thumbH.toFixed(1)}px`;
+      scrollThumb.style.transform = `translateY(${thumbTop.toFixed(1)}px)`;
     }
 
-    let scrollHideTimer = null;
-    settingsWindowBody.addEventListener('scroll', () => {
-      updateSettingsScrollbar();
-      settingsWindow.classList.add('is-scrolling');
-      clearTimeout(scrollHideTimer);
-      scrollHideTimer = setTimeout(() => settingsWindow.classList.remove('is-scrolling'), 700);
-    }, { passive: true });
+    if (scrollbar && scrollThumb) {
+      let scrollHideTimer = null;
+      body.addEventListener('scroll', () => {
+        updateScrollbar();
+        win.classList.add('is-scrolling');
+        clearTimeout(scrollHideTimer);
+        scrollHideTimer = setTimeout(() => win.classList.remove('is-scrolling'), 700);
+      }, { passive: true });
 
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(() => updateSettingsScrollbar()).observe(settingsWindowBody);
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => updateScrollbar()).observe(body);
+      }
     }
-    window._updateSettingsScrollbar = updateSettingsScrollbar;
 
-    settingsResizeHandles.forEach((handle) => {
+    resizeHandles.forEach((handle) => {
       handle.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         if (!startGesture(handle, e)) return;
         resizeDir = handle.dataset.resize || 'se';
-        const rect = settingsWindow.getBoundingClientRect();
+        const rect = win.getBoundingClientRect();
         startX = e.clientX;
         startY = e.clientY;
         origLeft = rect.left;
@@ -1096,70 +1311,193 @@
 
         if (resizeDir.includes('e')) {
           const maxW = window.innerWidth - origLeft - 8;
-          nextW = Math.max(MIN_W, Math.min(maxW, origW + dx));
+          nextW = Math.max(minW, Math.min(maxW, origW + dx));
         }
         if (resizeDir.includes('s')) {
           const maxH = window.innerHeight - origTop - 8;
-          nextH = Math.max(MIN_H, Math.min(maxH, origH + dy));
+          nextH = Math.max(minH, Math.min(maxH, origH + dy));
         }
         if (resizeDir.includes('w')) {
-          const maxLeft = origLeft + origW - MIN_W;
+          const maxLeft = origLeft + origW - minW;
           nextL = Math.max(8, Math.min(maxLeft, origLeft + dx));
           nextW = origW + (origLeft - nextL);
         }
         if (resizeDir.includes('n')) {
-          const maxTop = origTop + origH - MIN_H;
+          const maxTop = origTop + origH - minH;
           nextT = Math.max(8, Math.min(maxTop, origTop + dy));
           nextH = origH + (origTop - nextT);
         }
 
-        settingsWindow.style.left = `${nextL}px`;
-        settingsWindow.style.top = `${nextT}px`;
-        settingsWindow.style.width = `${nextW}px`;
-        settingsWindow.style.height = `${nextH}px`;
-        updateSettingsScrollbar();
+        win.style.left = `${nextL}px`;
+        win.style.top = `${nextT}px`;
+        win.style.width = `${nextW}px`;
+        win.style.height = `${nextH}px`;
+        updateScrollbar();
       });
     });
+
+    return { cancelGesture: finishGesture, updateScrollbar };
   }
 
-  function syncSettingsUI(syncUrl = false) {
-    logoSizeRange.value = String(state.logoSize || 46);
-    pageScaleRange.value = String(state.pageScale || 100);
-    glassBlurRange.value = String(state.glassBlur ?? 28);
-    glassOpacityRange.value = String(state.glassOpacity ?? 78);
-    drag3dTiltSwitch.checked = Boolean(state.drag3dTilt);
-    dragParallaxSwitch.checked = Boolean(state.dragParallax);
-    dragIntensityRange.value = String(state.dragEffectIntensity ?? 1.0);
-    musicSpectrumSwitch.checked = Boolean(state.musicSpectrum);
-    searchSuggestionsSwitch.checked = state.searchSuggestionsEnabled !== false;
-    spectrumOpacityRange.value = String(state.spectrumOpacity ?? 42);
-    spectrumRadiusRange.value = String(state.spectrumRadius ?? 8);
-    syncSpectrumSettingsUI();
-    linkTargetPills.forEach((p) => p.classList.toggle('is-active', p.dataset.linkTarget === (state.linkTarget || 'self')));
-    timeFormatPills.forEach((p) => p.classList.toggle('is-active', p.dataset.timeFormat === state.timeFormat));
-    showSecondsSwitch.checked = Boolean(state.showSeconds);
-    calendarJapaneseEraRow.hidden = state.language !== 'ja';
-    calendarJapaneseEraSwitch.checked = Boolean(state.calendarJapaneseEra);
-    const dfVal = state.dateFormat || 'compact';
-    const dfKeyMap = { full: 'dateFormatFull', compact: 'dateFormatCompact', numeric: 'dateFormatNumeric' };
-    const dfKey = dfKeyMap[dfVal] || 'dateFormatCompact';
-    dateFormatLabel.setAttribute('data-i18n', dfKey);
-    dateFormatLabel.textContent = AuraI18n.t(dfKey, '精简 (12月12日 周六)');
-    dateFormatOptions.forEach((opt) => opt.classList.toggle('is-selected', opt.dataset.value === dfVal));
-    mediaShowLyricsSwitch.checked = Boolean(state.mediaShowLyrics);
+  let cancelSettingsGesture;
+  let cancelKeepGesture;
+  let activeSettingsPage = 'appearance';
+
+  function isSettingsTwoPane() {
+    return settingsWindow && settingsWindow.clientWidth >= 660;
+  }
+
+  function updateSettingsLayoutMode() {
+    if (!settingsWindow || settingsWindow.hidden) return;
+    const twoPane = isSettingsTwoPane();
+    settingsWindow.classList.toggle('is-two-pane', twoPane);
+    if (twoPane) {
+      if (settingsBackBtn) settingsBackBtn.hidden = true;
+      settingsWindow.dataset.settingsView = 'detail';
+    } else {
+      const view = settingsWindow.dataset.settingsView || 'nav';
+      settingsWindow.dataset.settingsView = view;
+      if (settingsBackBtn) settingsBackBtn.hidden = view !== 'detail';
+    }
+    requestAnimationFrame(() => window._updateSettingsScrollbar?.());
+  }
+
+  function selectSettingsPage(page, openDetail = true) {
+    activeSettingsPage = page;
+    settingsNavItems.forEach((btn) => {
+      const active = btn.dataset.settingsNav === page;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-current', active ? 'page' : 'false');
+    });
+    settingsPages.forEach((sec) => {
+      sec.hidden = sec.dataset.settingsPage !== page;
+    });
+    if (openDetail && !isSettingsTwoPane()) {
+      settingsWindow.dataset.settingsView = 'detail';
+      if (settingsBackBtn) settingsBackBtn.hidden = false;
+      settingsBackBtn?.focus({ preventScroll: true });
+    }
+    if (settingsWindowBody) settingsWindowBody.scrollTop = 0;
+    requestAnimationFrame(() => window._updateSettingsScrollbar?.());
+  }
+
+  function initWindowDragAndResize() {
+    const settingsCtrl = attachChromeOSWindowControls({
+      win: settingsWindow,
+      titleBar: settingsTitleBar,
+      body: settingsWindowBody,
+      resizeHandles: settingsResizeHandles,
+      closeBtnSelector: '#settingsCloseBtn',
+      backBtnSelector: '#settingsBackBtn',
+      scrollbar: settingsScrollbar,
+      scrollThumb: settingsScrollThumb,
+      isVisible: settingsVisible,
+      minW: 390,
+      minH: 360,
+    });
+    cancelSettingsGesture = settingsCtrl.cancelGesture;
+    window._updateSettingsScrollbar = settingsCtrl.updateScrollbar;
+
+    if (typeof ResizeObserver !== 'undefined' && settingsWindow) {
+      new ResizeObserver(() => updateSettingsLayoutMode()).observe(settingsWindow);
+    }
+
+    if (keepWindow) {
+      const keepCtrl = attachChromeOSWindowControls({
+        win: keepWindow,
+        titleBar: keepTitleBar,
+        body: keepWindowBody,
+        resizeHandles: keepResizeHandles,
+        closeBtnSelector: '#keepCloseBtn',
+        isVisible: keepVisible,
+        iframeEl: googleKeepIframe,
+        minW: 360,
+        minH: 320,
+      });
+      cancelKeepGesture = keepCtrl.cancelGesture;
+    }
+  }
+
+  async function refreshLanguage() {
+    if (await AuraI18n.load(state.language) === null) return;
+    applyEngine(state.engine, false);
+    syncSettingsUI(false, new Set(['language']));
+    if (expGoogleKeepSwitch && state.expGoogleKeep) renderLauncher(true);
+    AuraInfoShelf.refresh(state);
+  }
+
+  function syncLyricsSettings() {
+    const enabled = Boolean(state.mediaShowLyrics);
+    mediaShowLyricsSwitch.checked = enabled;
     mediaShelfLyricsSwitch.checked = Boolean(state.mediaShelfShowLyrics);
-    mediaShelfWidthRange.value = String(state.mediaShelfWidth || 230);
-    shelfPushDockSwitch.checked = Boolean(state.shelfPushDock);
-    cursorThemePills.forEach((p) => p.classList.toggle('is-active', p.dataset.cursorTheme === (state.cursorTheme || 'auto')));
-    cursorSizeRange.value = String(state.cursorSize || 32);
-    cursorPhysicsSwitch.checked = state.cursorPhysics !== false;
-    calCnFestivalsSwitch.checked = Boolean(state.calShowCnFestivals);
-    calCnHolidaysSwitch.checked = Boolean(state.calShowCnHolidays);
-    calSolarTermsSwitch.checked = Boolean(state.calShowSolarTerms);
-    calJpHolidaysSwitch.checked = Boolean(state.calShowJpHolidays);
-    langButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.lang === state.language));
+    if (!enabled && document.activeElement === mediaShelfLyricsSwitch) {
+      mediaShowLyricsSwitch.focus({ preventScroll: true });
+    }
+    if (mediaShelfLyricsRow.hidden === enabled) {
+      mediaShelfLyricsRow.hidden = !enabled;
+      if (window._updateSettingsScrollbar) requestAnimationFrame(() => window._updateSettingsScrollbar?.());
+    }
+  }
+
+  function syncSettingsUI(syncUrl = false, changed = null) {
+    // openSettingsWindow does a full sync before revealing a hidden window.
+    if (changed && settingsWindow.hidden) return;
+    const has = key => !changed || changed.has(key);
+    const range = (key, input, fallback) => {
+      if (!input || !has(key)) return;
+      input.value = String(state[key] ?? fallback);
+      if (changed) updateSliderTrack(input);
+    };
+    range('logoSize', logoSizeRange, 46);
+    range('shortcutIconSize', shortcutIconSizeRange, 26);
+    range('pageScale', pageScaleRange, 100);
+    range('glassBlur', glassBlurRange, 28);
+    range('glassOpacity', glassOpacityRange, 78);
+    if (has('drag3dTilt')) drag3dTiltSwitch.checked = Boolean(state.drag3dTilt);
+    if (has('dragParallax')) dragParallaxSwitch.checked = Boolean(state.dragParallax);
+    range('dragEffectIntensity', dragIntensityRange, 1.0);
+    if (has('musicSpectrum')) musicSpectrumSwitch.checked = Boolean(state.musicSpectrum);
+    if (has('searchSuggestionsEnabled')) searchSuggestionsSwitch.checked = state.searchSuggestionsEnabled !== false;
+    range('spectrumOpacity', spectrumOpacityRange, 42);
+    range('spectrumRadius', spectrumRadiusRange, 8);
+    if (has('musicSpectrum') || has('language')) syncSpectrumSettingsUI();
+    if (has('linkTarget')) linkTargetPills.forEach((p) => p.classList.toggle('is-active', p.dataset.linkTarget === (state.linkTarget || 'self')));
+    if (has('dockPosition')) dockPositionPills.forEach((p) => p.classList.toggle('is-active', p.dataset.dockPosition === (state.dockPosition || 'center')));
+    if (has('timeFormat')) timeFormatPills.forEach((p) => p.classList.toggle('is-active', p.dataset.timeFormat === state.timeFormat));
+    if (has('showSeconds')) showSecondsSwitch.checked = Boolean(state.showSeconds);
+    if (has('language')) calendarJapaneseEraRow.hidden = !['ja', 'ja-kanji'].includes(state.language);
+    if (has('calendarJapaneseEra')) calendarJapaneseEraSwitch.checked = Boolean(state.calendarJapaneseEra);
+    if (has('dateFormat') || has('language')) {
+      const dfVal = state.dateFormat || 'compact';
+      const dfKeyMap = { full: 'dateFormatFull', compact: 'dateFormatCompact', numeric: 'dateFormatNumeric' };
+      const dfKey = dfKeyMap[dfVal] || 'dateFormatCompact';
+      dateFormatLabel.setAttribute('data-i18n', dfKey);
+      dateFormatLabel.textContent = AuraI18n.t(dfKey, '精简 (12月12日 周六)');
+      dateFormatOptions.forEach((opt) => opt.classList.toggle('is-selected', opt.dataset.value === dfVal));
+    }
+    if (has('mediaShowLyrics') || has('mediaShelfShowLyrics')) syncLyricsSettings();
+    if (has('mediaShelfShowPrev') && mediaShelfPrevSwitch) mediaShelfPrevSwitch.checked = Boolean(state.mediaShelfShowPrev);
+    if (has('mediaShelfShowPlay') && mediaShelfPlaySwitch) mediaShelfPlaySwitch.checked = Boolean(state.mediaShelfShowPlay);
+    if (has('mediaShelfShowNext') && mediaShelfNextSwitch) mediaShelfNextSwitch.checked = Boolean(state.mediaShelfShowNext);
+    range('mediaShelfWidth', mediaShelfWidthRange, 230);
+    if (has('shelfPushDock')) shelfPushDockSwitch.checked = Boolean(state.shelfPushDock);
+    if (has('cursorTheme')) cursorThemePills.forEach((p) => p.classList.toggle('is-active', p.dataset.cursorTheme === (state.cursorTheme || 'auto')));
+    range('cursorSize', cursorSizeRange, 32);
+    if (has('cursorPhysics')) cursorPhysicsSwitch.checked = state.cursorPhysics !== false;
+    if (has('calShowCnFestivals')) calCnFestivalsSwitch.checked = Boolean(state.calShowCnFestivals);
+    if (has('calShowCnHolidays')) calCnHolidaysSwitch.checked = Boolean(state.calShowCnHolidays);
+    if (has('calShowSolarTerms')) calSolarTermsSwitch.checked = Boolean(state.calShowSolarTerms);
+    if (has('calShowJpHolidays')) calJpHolidaysSwitch.checked = Boolean(state.calShowJpHolidays);
+    if (has('calendarUseGoogleIframe') && calGoogleIframeSwitch) calGoogleIframeSwitch.checked = Boolean(state.calendarUseGoogleIframe);
+    if (has('expGoogleKeep') && expGoogleKeepSwitch) expGoogleKeepSwitch.checked = Boolean(state.expGoogleKeep);
+    if (has('expDebugOnboarding') && expDebugOnboardingSwitch) expDebugOnboardingSwitch.checked = Boolean(state.expDebugOnboarding);
+    if (has('language')) langRadios.forEach((row) => {
+      const active = row.dataset.lang === state.language;
+      row.classList.toggle('is-active', active);
+      row.setAttribute('aria-checked', String(active));
+    });
     if (syncUrl) wallpaperUrlInput.value = state.wallpaperUrl || '';
-    syncAllSliders();
+    if (!changed) syncAllSliders();
   }
 
   let settingsCloseTimer = null;
@@ -1178,15 +1516,48 @@
       : AuraI18n.t('settingsMusicSpectrumDesc', '采集正在播放的浏览器媒体音频并渲染动态频谱');
   }
 
+  let keepCloseTimer = null;
+
+  function openKeepWindow() {
+    if (!expGoogleKeepSwitch || !keepWindow) return;
+    clearTimeout(keepCloseTimer);
+    keepWindow.classList.remove('is-closing');
+    if (googleKeepIframe && !googleKeepIframe.getAttribute('src')) {
+      googleKeepIframe.src = 'https://keep.google.com/';
+    }
+    keepWindow.hidden = false;
+    activateKeep();
+    keepWindow.focus({ preventScroll: true });
+  }
+
+  function closeKeepWindow() {
+    if (!keepWindow || keepWindow.hidden || keepWindow.classList.contains('is-closing')) return;
+    cancelKeepGesture?.();
+    keepWindow.classList.add('is-closing');
+    setPanelFront(keepWindow, false);
+    focusFrontPanel(launcherToggleBtn);
+    clearTimeout(keepCloseTimer);
+    keepCloseTimer = setTimeout(() => {
+      keepWindow.hidden = true;
+      googleKeepIframe?.removeAttribute('src');
+      keepWindow.classList.remove('is-closing');
+    }, 240);
+  }
+
   function openSettingsWindow() {
     if (!settingsVisible()) toggleLauncher(false, { restoreFocus: false });
     clearTimeout(settingsCloseTimer);
     settingsWindow.classList.remove('is-closing');
-    if (settingsWindow.hidden) syncSettingsUI(true);
+    const wasHidden = settingsWindow.hidden;
+    if (wasHidden) syncSettingsUI(true);
     settingsWindow.hidden = false;
+    if (wasHidden) {
+      settingsWindow.dataset.settingsView = isSettingsTwoPane() ? 'detail' : 'nav';
+      selectSettingsPage(activeSettingsPage, false);
+    }
+    updateSettingsLayoutMode();
     activateSettings();
     settingsWindow.focus({ preventScroll: true });
-    requestAnimationFrame(() => window._updateSettingsScrollbar?.());
   }
 
   function closeSettingsWindow() {
@@ -1546,10 +1917,13 @@
   function scheduleSuggestions(query) {
     clearTimeout(suggestTimer);
     if (state.searchSuggestionsEnabled === false || !query.trim()) {
-      hideSuggestions();
+      invalidateSuggestions();
       return;
     }
-    suggestTimer = setTimeout(() => fetchSuggestions(query), 130);
+    suggestTimer = setTimeout(() => {
+      suggestTimer = null;
+      void fetchSuggestions(query);
+    }, 130);
   }
 
   function bindSettingsTransfer() {
@@ -1612,6 +1986,12 @@
     });
 
     searchInput.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape' && (!searchSuggestions.hidden || suggestAbort || suggestTimer !== null)) {
+        e.stopPropagation();
+        invalidateSuggestions();
+        return;
+      }
       if (searchSuggestions.hidden || currentSuggestions.length === 0) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -1621,16 +2001,13 @@
         e.preventDefault();
         activeSuggestIdx = activeSuggestIdx <= 0 ? currentSuggestions.length - 1 : activeSuggestIdx - 1;
         updateSuggestionSelection();
-      } else if (e.key === 'Escape') {
-        e.stopPropagation();
-        invalidateSuggestions();
       }
     });
 
     searchClearBtn.addEventListener('click', () => {
       searchInput.value = '';
       searchClearBtn.hidden = true;
-      hideSuggestions();
+      invalidateSuggestions();
       searchInput.focus();
     });
 
@@ -1640,7 +2017,7 @@
     });
 
     document.addEventListener('click', (e) => {
-      if (!searchSuggestions.hidden && !e.target.closest('.search-hero')) {
+      if ((!searchSuggestions.hidden || suggestAbort || suggestTimer !== null) && !e.target.closest('.search-hero')) {
         invalidateSuggestions();
       }
     });
@@ -1670,6 +2047,23 @@
     settingsWindow.addEventListener('pointerdown', activateSettings, true);
     settingsWindow.addEventListener('focusin', activateSettings);
     settingsCloseBtn.addEventListener('click', closeSettingsWindow);
+    if (settingsBackBtn) {
+      settingsBackBtn.addEventListener('click', () => {
+        settingsWindow.dataset.settingsView = 'nav';
+        settingsBackBtn.hidden = true;
+        Array.from(settingsNavItems).find(btn => btn.dataset.settingsNav === activeSettingsPage)?.focus();
+      });
+    }
+    settingsNavItems.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectSettingsPage(btn.dataset.settingsNav || 'appearance', true);
+      });
+    });
+    if (keepWindow) {
+      keepWindow.addEventListener('pointerdown', activateKeep, true);
+      keepWindow.addEventListener('focusin', activateKeep);
+    }
+    if (keepCloseBtn) keepCloseBtn.addEventListener('click', closeKeepWindow);
     addLinkBtn.addEventListener('click', () => openLinkDialog(null, addLinkBtn));
 
     seedSwatches.forEach((el) => {
@@ -1715,6 +2109,15 @@
       updateSliderTrack(logoSizeRange);
       void persistSettings(['logoSize'], true);
     });
+
+    if (shortcutIconSizeRange) {
+      shortcutIconSizeRange.addEventListener('input', () => {
+        state.shortcutIconSize = Number(shortcutIconSizeRange.value);
+        rootEl.style.setProperty('--shortcut-icon-size', `${state.shortcutIconSize}px`);
+        updateSliderTrack(shortcutIconSizeRange);
+        void persistSettings(['shortcutIconSize'], true);
+      });
+    }
 
     pageScaleRange.addEventListener('input', () => {
       state.pageScale = Number(pageScaleRange.value);
@@ -1806,9 +2209,19 @@
       p.addEventListener('click', () => {
         state.linkTarget = p.dataset.linkTarget;
         void persistSettings(['linkTarget']);
-        syncSettingsUI();
+        syncSettingsUI(false, new Set(['linkTarget']));
         renderDock();
-        renderLauncher();
+        renderLauncher(true);
+      });
+    });
+
+    dockPositionPills.forEach((p) => {
+      p.addEventListener('click', () => {
+        state.dockPosition = p.dataset.dockPosition;
+        rootEl.setAttribute('data-dock-position', state.dockPosition);
+        void persistSettings(['dockPosition']);
+        syncSettingsUI(false, new Set(['dockPosition']));
+        AuraInfoShelf.updateDockPush();
       });
     });
 
@@ -1876,25 +2289,18 @@
     searchSuggestionsSwitch.addEventListener('change', () => {
       state.searchSuggestionsEnabled = searchSuggestionsSwitch.checked;
       if (!state.searchSuggestionsEnabled) {
-        clearTimeout(suggestTimer);
-        suggestTimer = null;
-        if (suggestAbort) {
-          suggestAbort.abort();
-          suggestAbort = null;
-        }
-        hideSuggestions();
+        invalidateSuggestions();
       } else if (searchInput.value.trim()) {
         scheduleSuggestions(searchInput.value);
       }
       void persistSettings(['searchSuggestionsEnabled']);
-      syncSettingsUI();
     });
 
     timeFormatPills.forEach((p) => {
       p.addEventListener('click', () => {
         state.timeFormat = p.dataset.timeFormat;
         void persistSettings(['timeFormat']);
-        syncSettingsUI();
+        syncSettingsUI(false, new Set(['timeFormat']));
         AuraInfoShelf.refresh(state);
       });
     });
@@ -1929,7 +2335,7 @@
       opt.addEventListener('click', () => {
         state.dateFormat = opt.dataset.value;
         void persistSettings(['dateFormat']);
-        syncSettingsUI();
+        syncSettingsUI(false, new Set(['dateFormat']));
         AuraInfoShelf.refresh(state);
         closeDateFormatMenu();
       });
@@ -1940,14 +2346,14 @@
       rootEl.style.setProperty('--media-shelf-width', `${state.mediaShelfWidth}px`);
       updateSliderTrack(mediaShelfWidthRange);
       void persistSettings(['mediaShelfWidth'], true);
-      AuraInfoShelf.refresh(state);
+      AuraInfoShelf.updateDockPush();
     });
 
     cursorThemePills.forEach((p) => {
       p.addEventListener('click', () => {
         state.cursorTheme = p.dataset.cursorTheme;
         void persistSettings(['cursorTheme']);
-        syncSettingsUI();
+        syncSettingsUI(false, new Set(['cursorTheme']));
         if (typeof AuraCursor !== 'undefined') AuraCursor.refresh(state);
       });
     });
@@ -1968,10 +2374,19 @@
     [
       [mediaShowLyricsSwitch, 'mediaShowLyrics'],
       [mediaShelfLyricsSwitch, 'mediaShelfShowLyrics'],
+      [mediaShelfPrevSwitch, 'mediaShelfShowPrev'],
+      [mediaShelfPlaySwitch, 'mediaShelfShowPlay'],
+      [mediaShelfNextSwitch, 'mediaShelfShowNext'],
       [shelfPushDockSwitch, 'shelfPushDock'],
     ].forEach(([sw, key]) => {
+      if (!sw) return;
       sw.addEventListener('change', () => {
+        if (sw === mediaShelfLyricsSwitch && !state.mediaShowLyrics) {
+          syncLyricsSettings();
+          return;
+        }
         state[key] = sw.checked;
+        if (sw === mediaShowLyricsSwitch) syncLyricsSettings();
         void persistSettings([key]);
         AuraInfoShelf.refresh(state);
       });
@@ -1982,7 +2397,9 @@
       [calCnHolidaysSwitch, 'calShowCnHolidays'],
       [calSolarTermsSwitch, 'calShowSolarTerms'],
       [calJpHolidaysSwitch, 'calShowJpHolidays'],
+      [calGoogleIframeSwitch, 'calendarUseGoogleIframe'],
     ].forEach(([sw, key]) => {
+      if (!sw) return;
       sw.addEventListener('change', () => {
         state[key] = sw.checked;
         void persistSettings([key]);
@@ -1990,14 +2407,28 @@
       });
     });
 
-    langButtons.forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        state.language = btn.dataset.lang;
-        await persistSettings(['language']);
-        await AuraI18n.load(state.language);
-        applyEngine(state.engine, false);
-        syncSettingsUI();
-        AuraInfoShelf.refresh(state);
+    if (expGoogleKeepSwitch) {
+      expGoogleKeepSwitch.addEventListener('change', () => {
+        state.expGoogleKeep = expGoogleKeepSwitch.checked;
+        void persistSettings(['expGoogleKeep']);
+        renderLauncher(true);
+        if (!state.expGoogleKeep) closeKeepWindow();
+      });
+    }
+
+    if (expDebugOnboardingSwitch) {
+      expDebugOnboardingSwitch.addEventListener('change', () => {
+        state.expDebugOnboarding = expDebugOnboardingSwitch.checked;
+        void persistSettings(['expDebugOnboarding']);
+      });
+    }
+
+    langRadios.forEach((row) => {
+      row.addEventListener('click', () => {
+        state.language = row.dataset.lang;
+        invalidateSuggestions();
+        void persistSettings(['language']);
+        void refreshLanguage().catch(reportSettingsError);
       });
     });
 
@@ -2139,7 +2570,9 @@
         AuraInfoShelf.closePopover();
         focusFrontPanel();
       } else if (front === launcherSheet) toggleLauncher(false, { keepCalendar: true });
-      else if (front === settingsWindow) {
+      else if (front === keepWindow) {
+        closeKeepWindow();
+      } else if (front === settingsWindow) {
         if (!dateFormatMenu.hidden) {
           closeDateFormatMenu();
           dateFormatBtn.focus({ preventScroll: true });
@@ -2148,21 +2581,84 @@
         }
       }
     });
+
+  }
+
+  function detectBrowserLangForOnboarding() {
+    const raw = (navigator.language || 'en').toLowerCase();
+    if (raw.startsWith('zh-tw') || raw.startsWith('zh-hk') || raw.startsWith('zh-mo') || raw.includes('hant')) return 'zh-TW';
+    if (raw.startsWith('zh')) return 'zh-CN';
+    if (raw.startsWith('ja')) return 'ja';
+    return 'en';
+  }
+
+  async function initOnboarding() {
+    if (state.onboardingAccepted && !state.expDebugOnboarding) return;
+    const lang = detectBrowserLangForOnboarding();
+    let dict = {};
+    try {
+      const url = typeof chrome !== 'undefined' && chrome.runtime?.getURL
+        ? chrome.runtime.getURL(`lang/${lang}.json`)
+        : `lang/${lang}.json`;
+      const res = await fetch(url);
+      if (res.ok) dict = await res.json();
+    } catch {}
+    const pick = (k, fb) => dict[k] || AuraI18n.t(k, fb);
+    if (onboardingTitle) onboardingTitle.textContent = pick('onboardingTitle', '欢迎使用 Aura Tab');
+    if (onboardingSubtitle) onboardingSubtitle.textContent = pick('onboardingSubtitle', '在开始之前，请确认本扩展程序为提供新标签页功能所需的权限说明：');
+    if (onboardingPermStorage) onboardingPermStorage.textContent = pick('onboardingPermStorage', '本地存储（storage）：保存您的快捷方式、主题配色、壁纸与偏好备份。');
+    if (onboardingPermTabs) onboardingPermTabs.textContent = pick('onboardingPermTabs', '标签页管理（tabs）：检测后台正在播放的媒体标签页，支持媒体栏控制与跳转。');
+    if (onboardingPermScripting) onboardingPermScripting.textContent = pick('onboardingPermScripting', '媒体同步脚本（scripting）：仅在媒体控制或歌词同步时读取网页播放状态。');
+    if (onboardingPermExternal) onboardingPermExternal.textContent = pick('onboardingPermExternal', '联网服务：加载字体、网站图标，按设置获取壁纸、搜索建议、歌词及节假日数据。');
+    if (onboardingAcceptLabel) onboardingAcceptLabel.textContent = pick('onboardingAccept', '同意并开始使用');
+
+    if (state.onboardingAccepted && !state.expDebugOnboarding) return;
+    await new Promise(resolve => {
+      AuraModal.open(onboardingOverlay, onboardingAcceptBtn, searchInput);
+      onboardingAcceptBtn.addEventListener('click', () => {
+        AuraModal.close(onboardingOverlay);
+        if (!state.onboardingAccepted) {
+          state.onboardingAccepted = true;
+          void persistSettings(['onboardingAccepted']);
+        }
+        resolve();
+      }, { once: true });
+    });
+  }
+
+  function loadWebFonts() {
+    const fonts = $('webFonts');
+    document.head.append(fonts.content);
+    fonts.remove();
   }
 
   async function init() {
     try {
+      const started = globalThis.performance?.now();
       state = await settingsController.load();
+      measurePage('settings-read', started);
       applyAppearance(false);
     } finally {
       globalThis.AuraThemePreview?.reveal();
     }
     const firstRevision = state._auraRevision;
-    await AuraI18n.load(state.language);
+    await initOnboarding();
+    // Paint local images independently of translations. Network work and Monet
+    // still start only after input handlers have been bound.
+    const localSrc = state.wallpaperType === 'anime' || state.wallpaperType === 'custom'
+      ? getActiveWallpaperSrc() : '';
+    if (localSrc.startsWith('data:image/')) loadWallpaperSlot(localSrc, true);
+    loadWebFonts();
+    // Before settingsReady, the controller merges newer preferences without rendering.
+    let requestedLanguage;
+    do {
+      requestedLanguage = state.language;
+      await AuraI18n.load(requestedLanguage);
+    } while (requestedLanguage !== state.language);
+    if (localSrc) discardStaleStartupWallpaper();
     applyEngine(state.engine, false);
     if (firstRevision !== state._auraRevision) applyAppearance(false);
     renderDock();
-    renderLauncher();
     if (typeof AuraSpectrum !== 'undefined') {
       AuraSpectrum.setOptions({ opacity: state.spectrumOpacity ?? 42, radius: state.spectrumRadius ?? 8 });
     }
@@ -2173,6 +2669,7 @@
     bindSliderFlush();
     syncAllSliders();
     settingsReady = true;
+    measurePage('search-ready');
 
     // Optional visuals must not delay search, settings, or launcher controls.
     void Promise.all([
@@ -2181,7 +2678,7 @@
     ]).catch((error) => {
       console.warn('Aura Tab logo initialization failed', error);
     });
-    void applyWallpaper(false).catch((error) => {
+    void applyWallpaper(false, { initial: true }).catch((error) => {
       console.warn('Aura Tab wallpaper initialization failed', error);
     });
   }

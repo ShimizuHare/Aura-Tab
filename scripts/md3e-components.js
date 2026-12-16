@@ -156,6 +156,99 @@ class MdSwitch extends HTMLElement {
   }
 }
 
+
+class MdLinearProgress extends HTMLElement {
+  static get observedAttributes() {
+    return ['indeterminate', 'value', 'max'];
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+  }
+
+  connectedCallback() {
+    this.setAttribute('role', 'progressbar');
+    this.render();
+    this.updateState();
+  }
+
+  attributeChangedCallback() {
+    this.updateState();
+  }
+
+  render() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          width: 100%;
+          height: 4px;
+          border-radius: 9999px;
+          overflow: hidden;
+          position: relative;
+          background: var(--md-sys-color-surface-container-highest, #e0e4ec);
+        }
+        :host([hidden]) {
+          display: none !important;
+        }
+        .bar {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          left: 0;
+          border-radius: 9999px;
+          background: var(--md-sys-color-primary, #1a73e8);
+          transform-origin: left center;
+        }
+        .bar--1, .bar--2 {
+          display: none;
+        }
+        :host([indeterminate]) .bar--det {
+          display: none;
+        }
+        :host([indeterminate]) .bar--1 {
+          display: block;
+          animation: md3e-indet-1 2s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite;
+        }
+        :host([indeterminate]) .bar--2 {
+          display: block;
+          animation: md3e-indet-2 2s cubic-bezier(0.165, 0.84, 0.44, 1) 1.15s infinite;
+        }
+        @keyframes md3e-indet-1 {
+          0%   { left: -35%; right: 100%; }
+          60%  { left: 100%; right: -90%; }
+          100% { left: 100%; right: -90%; }
+        }
+        @keyframes md3e-indet-2 {
+          0%   { left: -200%; right: 100%; }
+          60%  { left: 107%; right: -8%; }
+          100% { left: 107%; right: -8%; }
+        }
+      </style>
+      <div class="bar bar--det"></div>
+      <div class="bar bar--1"></div>
+      <div class="bar bar--2"></div>
+    `;
+  }
+
+  updateState() {
+    if (!this.shadowRoot) return;
+    const indet = this.hasAttribute('indeterminate');
+    const det = this.shadowRoot.querySelector('.bar--det');
+    if (indet) {
+      this.removeAttribute('aria-valuenow');
+      return;
+    }
+    const max = Number(this.getAttribute('max')) || 1;
+    const val = Math.max(0, Math.min(max, Number(this.getAttribute('value')) || 0));
+    this.setAttribute('aria-valuenow', String(val));
+    this.setAttribute('aria-valuemax', String(max));
+    if (det) det.style.width = `${(val / max) * 100}%`;
+  }
+}
+
 if (!customElements.get('md-icon')) customElements.define('md-icon', MdIcon);
 if (!customElements.get('md-ripple')) customElements.define('md-ripple', MdRipple);
 if (!customElements.get('md-switch')) customElements.define('md-switch', MdSwitch);
+if (!customElements.get('md-linear-progress')) customElements.define('md-linear-progress', MdLinearProgress);

@@ -65,7 +65,11 @@ globalThis.AuraTransferUI = (() => {
       } else {
         el('Note').textContent = state.wallpaperType === 'anime' ? t('Anime') : '';
         try {
-          const blob = encode(AuraTransfer.create(state, options(), version));
+          const backup = AuraTransfer.create(state, options(), version);
+          if (backup.schemaVersion === 2) {
+            el('Note').textContent = [el('Note').textContent, t('V2')].filter(Boolean).join(' ');
+          }
+          const blob = encode(backup);
           if (blob.size > AuraTransfer.maxBytes) throw new Error('quota');
           el('Summary').textContent = mode(state.wallpaperType) + ' · ' + (blob.size / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' KiB';
         } catch (e) {

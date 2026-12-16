@@ -103,8 +103,12 @@ const AuraCursor = (() => {
     return a;
   }
 
+  function wake() {
+    if (visible && cursorEl && rafId === null) rafId = requestAnimationFrame(stepPhysics);
+  }
+
   function stepPhysics() {
-    rafId = requestAnimationFrame(stepPhysics);
+    rafId = null;
     if (!cursorEl || !visible) return;
 
     const physicsOn = stateRef?.cursorPhysics !== false;
@@ -123,12 +127,14 @@ const AuraCursor = (() => {
       }
     } else {
       angle += (0 - angle) * 0.25;
+      if (Math.abs(angle) < 0.05) angle = 0;
       angularVel = 0;
       targetAngle = 0;
     }
 
     const scale = pressed ? 0.88 : 1;
     cursorEl.style.transform = `translate3d(${posX}px, ${posY}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale})`;
+    if (angle !== 0 || angularVel !== 0 || targetAngle !== 0) wake();
   }
 
   function init(state) {
@@ -171,6 +177,7 @@ const AuraCursor = (() => {
         }
       }
 
+      wake();
       prevX = posX;
       prevY = posY;
 
@@ -178,14 +185,19 @@ const AuraCursor = (() => {
       idleTimer = setTimeout(() => {
         prevMoveAngle = null;
         targetAngle = 0;
+        wake();
       }, 90);
     }, { passive: true });
 
-    window.addEventListener('pointerdown', () => { pressed = true; }, { passive: true });
-    window.addEventListener('pointerup', () => { pressed = false; }, { passive: true });
+    window.addEventListener('pointerdown', () => { pressed = true; wake(); }, { passive: true });
+    window.addEventListener('pointerup', () => { pressed = false; wake(); }, { passive: true });
 
     document.addEventListener('mouseleave', () => {
       visible = false;
+      cancelAnimationFrame(rafId);
+      rafId = null;
+      clearTimeout(idleTimer);
+      pressed = false;
       cursorEl.hidden = true;
       prevX = null;
       prevY = null;
@@ -193,16 +205,17 @@ const AuraCursor = (() => {
     });
 
     if (window.matchMedia) {
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => updateSprite(true));
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { updateSprite(true); wake(); });
     }
 
     cancelAnimationFrame(rafId);
-    stepPhysics();
+    rafId = null;
   }
 
   function refresh(state) {
     stateRef = state;
     updateSprite(true);
+    wake();
   }
 
   return { init, refresh };

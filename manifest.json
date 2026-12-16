@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aura Tab — MD3E ChromeOS New Tab",
-  "version": "1.4.1",
+  "version": "1.4.3",
   "description": "极简 Material 3 Expressive 新标签页：支持 Google / 必应双引擎切换、ChromeOS 药丸 Dock 与启动器、莫奈取色壁纸、全量媒体控制器与节气节日日历。",
   "background": {
     "service_worker": "scripts/background.js"

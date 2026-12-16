@@ -47,7 +47,7 @@ const AuraJapaneseEra = (() => {
   }
 
   function formatCalendarMonthTitle(date, lang, enabled) {
-    if (lang === 'ja' && enabled) return formatYearMonth(date);
+    if (enabled && ['ja', 'ja-kanji'].includes(lang)) return formatYearMonth(date);
     return null;
   }
 

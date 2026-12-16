@@ -1,25 +1,29 @@
-/* Portable v1 configuration. Export only these preferences, never the storage snapshot. */
+/* Portable preferences only. The consent and debug flags belong to this device. */
 globalThis.AuraTransfer = (() => {
   const maxBytes = 12 * 1024 * 1024;
   const enums = {
     theme: ['light', 'dark', 'auto'], cursorTheme: ['light', 'dark', 'auto'],
-    engine: ['google', 'bing'], language: ['zh-CN', 'zh-TW', 'ja', 'en'],
-    seed: ['pixel-blue', 'sage-green', 'terracotta', 'lavender', 'monochrome'],
-    linkTarget: ['self', 'blank'], dateFormat: ['full', 'compact', 'numeric'],
+    engine: ['google', 'bing'], language: ['zh-CN', 'zh-TW', 'ja', 'en', 'ja-kanji', 'neko'],
+    seed: ['pixel-blue', 'sage-green', 'terracotta', 'lavender', 'monochrome', 'violet-iris', 'ochre-amber'],
+    linkTarget: ['self', 'blank'], dockPosition: ['center', 'left'], dateFormat: ['full', 'compact', 'numeric'],
     timeFormat: ['24h', '12h'],
   };
   const ranges = {
     logoSize: [28, 76, 2], pageScale: [80, 125, 5], glassBlur: [0, 48, 2],
     glassOpacity: [35, 98, 1], dragEffectIntensity: [0.2, 2.5, 0.1],
     spectrumOpacity: [10, 95, 1], spectrumRadius: [0, 24, 1],
-    mediaShelfWidth: [150, 360, 10], cursorSize: [20, 56, 2],
+    mediaShelfWidth: [150, 420, 10], cursorSize: [20, 56, 2], shortcutIconSize: [18, 40, 1],
     wallpaperBlur: [0, 24, 1], wallpaperDim: [0, 60, 2],
   };
-  const switches = ['monetEnabled', 'drag3dTilt', 'dragParallax', 'musicSpectrum',
+  const addedSwitches = ['mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext',
+    'calendarUseGoogleIframe', 'expGoogleKeep'];
+  const addedKeys = ['dockPosition', 'shortcutIconSize', ...addedSwitches];
+  const switches = [...addedSwitches, 'monetEnabled', 'drag3dTilt', 'dragParallax', 'musicSpectrum',
     'searchSuggestionsEnabled', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'shelfPushDock',
     'cursorPhysics', 'showSeconds', 'calendarJapaneseEra', 'calShowCnFestivals',
     'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays'];
   const fields = [...Object.keys(enums), ...Object.keys(ranges), ...switches, 'customAccent'];
+  const legacyFields = fields.filter(key => !addedKeys.includes(key));
   const linkFields = ['id', 'name', 'url', 'pinned', 'iconType', 'iconValue', 'iconColor'];
   const pick = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
   function check(ok, code = 'INVALID_FILE') {
@@ -45,10 +49,13 @@ globalThis.AuraTransfer = (() => {
   }
   function validate(file) {
     shape(file, ['format', 'schemaVersion', 'appVersion', 'settings', 'wallpaper', 'links']);
-    check(file.format === 'aura-tab-settings' && file.schemaVersion === 1 &&
+    check(file.format === 'aura-tab-settings' && [1, 2].includes(file.schemaVersion) &&
       typeof file.appVersion === 'string' && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(file.appVersion));
-    const { settings: prefs, wallpaper: wp } = file;
-    shape(prefs, fields);
+    const { settings, wallpaper: wp } = file;
+    const legacy = file.schemaVersion === 1;
+    // A pre-release v1 writer also included dockPosition. No other new keys are valid in v1.
+    shape(settings, legacy ? [...legacyFields, 'dockPosition'] : fields);
+    const prefs = legacy ? { ...pick(DEFAULT_STATE, addedKeys), ...settings } : settings;
     for (const key of switches) check(typeof prefs[key] === 'boolean');
     for (const [key, values] of Object.entries(enums)) check(values.includes(prefs[key]));
     for (const [key, [min, max, step]] of Object.entries(ranges)) {
@@ -87,8 +94,12 @@ globalThis.AuraTransfer = (() => {
     const wallpaper = { type: state.wallpaperType };
     if (options.custom && state.wallpaperUrl) wallpaper.custom = state.wallpaperUrl;
     if (wallpaper.type === 'anime') wallpaper.anime = state.animeWallpaperUrl;
-    const file = { format: 'aura-tab-settings', schemaVersion: 1, appVersion,
-      settings: pick(state, fields), wallpaper };
+    // Old readers reject unknown keys, so keep their exact format whenever lossless.
+    const extended = addedKeys.some(key => state[key] !== DEFAULT_STATE[key]) ||
+      ['ja-kanji', 'neko'].includes(state.language) || ['violet-iris', 'ochre-amber'].includes(state.seed) ||
+      state.mediaShelfWidth > 360;
+    const file = { format: 'aura-tab-settings', schemaVersion: extended ? 2 : 1, appVersion,
+      settings: pick(state, extended ? fields : legacyFields), wallpaper };
     if (options.links) file.links = state.links.map(link => pick(link, linkFields));
     return validate(file);
   }
@@ -98,7 +109,7 @@ globalThis.AuraTransfer = (() => {
   }
   async function restore(file, options, loadIcons) {
     const { settings, wallpaper, links } = validate(file);
-    const patch = { ...settings, wallpaperType: wallpaper.type };
+    const patch = { ...pick(DEFAULT_STATE, addedKeys), ...settings, wallpaperType: wallpaper.type };
     if (options.custom && wallpaper.custom) patch.wallpaperUrl = wallpaper.custom;
     else if (wallpaper.type === 'custom') patch.wallpaperType = 'none';
     if (wallpaper.type === 'anime') patch.animeWallpaperUrl = wallpaper.anime;
