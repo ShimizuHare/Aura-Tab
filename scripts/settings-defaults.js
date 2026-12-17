@@ -21,6 +21,7 @@ const DEFAULT_STATE = {
   mediaShelfWidth: 230, shelfPushDock: true, cursorTheme: 'auto', cursorSize: 32,
   cursorPhysics: true, linkTarget: 'self',
   dockPosition: 'center', wallpaperType: 'none', wallpaperUrl: '',
+  wallpaperWebp: true,
   bingWallpaperUrl: '', bingWallpaperTitle: '', bingWallpaperDate: '', animeWallpaperUrl: '',
   wallpaperBlur: 0, wallpaperDim: 16, timeFormat: '24h', showSeconds: false,
   calendarJapaneseEra: false, dateFormat: 'compact', calShowCnFestivals: true,
@@ -40,6 +41,6 @@ const DEFAULT_STATE = {
 function filterImportedWallpaper(current, { patch, expectedImportRevision }) {
   if ((expectedImportRevision ?? 0) === (current._auraImportRevision || 0)) return patch;
   const safe = { ...patch };
-  for (const key of ['animeWallpaperUrl', 'bingWallpaperUrl', 'bingWallpaperDate', 'bingWallpaperTitle']) delete safe[key];
+  for (const key of ['wallpaperType', 'wallpaperUrl', 'animeWallpaperUrl', 'bingWallpaperUrl', 'bingWallpaperDate', 'bingWallpaperTitle']) delete safe[key];
   return safe;
 }

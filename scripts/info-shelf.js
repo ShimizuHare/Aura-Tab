@@ -23,6 +23,7 @@ const AuraInfoShelf = (() => {
   let mediaProgressTimer = null;
   let mediaProgressAnchor = null;
   let lastMediaCalibrationAt = 0;
+  let lastMediaDiscoveryAt = -Infinity;
   let clockTimer = null;
   let clockTimezone = null;
   let renderedClockDateKey = null;
@@ -567,8 +568,8 @@ const AuraInfoShelf = (() => {
     // Media Controller Card Lyrics (below Artist on right of album art)
     const curEl = $('mediaLyricsCurrent');
     if (curEl) {
-      curEl.hidden = !lyricsEnabled;
-      if (lyricsEnabled) {
+      if (curEl.hidden !== !lyricsEnabled) curEl.hidden = !lyricsEnabled;
+      if (lyricsEnabled && activePopover === 'media') {
         const displayCur = current || AuraI18n.t('mediaLyricsEmpty', '暂无歌词');
         if (lastCardLyric !== displayCur) {
           lastCardLyric = displayCur;
@@ -585,11 +586,12 @@ const AuraInfoShelf = (() => {
     const firstLine = pair ? current : title;
     const heading = $('infoMediaText');
     if (heading.textContent !== firstLine) heading.textContent = firstLine;
-    heading.title = pair ? `${title} — ${artist}` : title;
+    const tooltip = pair ? `${title} — ${artist}` : title;
+    if (heading.title !== tooltip) heading.title = tooltip;
     const viewport = $('mediaShelfLyricViewport');
     const shelfLyricEl = $('mediaShelfLyricText');
     if (viewport && shelfLyricEl) {
-      viewport.hidden = false;
+      if (viewport.hidden) viewport.hidden = false;
       const line = pair ? next : current || artist || AuraI18n.t('mediaArtistUnknown', 'Unknown');
       if (lastShelfLyric !== line) {
         lastShelfLyric = line;
@@ -690,56 +692,62 @@ const AuraInfoShelf = (() => {
       return;
     }
 
-    anchor.hidden = false;
-
+    const newlyVisible = anchor.hidden;
+    if (newlyVisible) anchor.hidden = false;
     const title = meta?.title || tab.title || AuraI18n.t('mediaPlaying', 'Media');
     const artist = getMediaArtist(tab, meta);
-
-    $('mediaPopTitle').textContent = title;
-    $('mediaPopArtist').textContent = artist;
-
     const paused = Boolean(meta?.paused);
     $('infoEqBars').classList.toggle('is-paused', paused);
-    $('mediaPlayPauseIcon').textContent = paused ? 'play_arrow' : 'pause';
-    const shelfPlayIcon = $('shelfMediaPlayIcon');
-    if (shelfPlayIcon) shelfPlayIcon.textContent = paused ? 'play_arrow' : 'pause';
-    syncMediaShelfControls();
+    const icon = paused ? 'play_arrow' : 'pause';
+    setMediaText('shelfMediaPlayIcon', icon);
+    if (activePopover === 'media') {
+      setMediaText('mediaPopTitle', title);
+      setMediaText('mediaPopArtist', artist);
+      setMediaText('mediaPlayPauseIcon', icon);
+      setMediaText('mediaMuteIcon', tab.mutedInfo?.muted ? 'volume_off' : 'volume_up');
+      renderMediaArtwork(meta?.artwork || tab.favIconUrl || '');
+      renderMediaProgress(meta);
+    }
+    updateLyricsDisplay(title, artist, meta);
+    if (newlyVisible) requestAnimationFrame(updateDockPush);
+  }
 
+  function setMediaText(id, text) {
+    const el = $(id);
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+
+  function renderMediaArtwork(artSrc) {
     const artWrap = $('mediaPopArt');
-    const artSrc = meta?.artwork || tab.favIconUrl || '';
+    if (artWrap.dataset.src === artSrc) return;
+    artWrap.dataset.src = artSrc;
     if (artSrc) {
-      if (artWrap.dataset.src !== artSrc) {
-        artWrap.dataset.src = artSrc;
-        const img = document.createElement('img');
-        img.src = artSrc;
-        img.alt = '';
-        artWrap.replaceChildren(img);
-      }
+      const img = document.createElement('img');
+      img.src = artSrc;
+      img.alt = '';
+      artWrap.replaceChildren(img);
     } else {
-      artWrap.dataset.src = '';
       const ic = document.createElement('md-icon');
       ic.textContent = 'music_note';
       artWrap.replaceChildren(ic);
     }
+  }
 
+  function renderMediaProgress(meta) {
     const duration = meta?.duration || 0;
     const current = meta?.currentTime || 0;
     const range = $('mediaProgressRange');
     if (!isSeeking) {
-      range.max = String(duration > 0 ? duration : 100);
-      range.value = String(duration > 0 ? current : 0);
-      range.disabled = duration <= 0;
+      const max = String(duration > 0 ? duration : 100);
+      const value = String(duration > 0 ? current : 0);
+      if (range.max !== max) range.max = max;
+      if (range.value !== value) range.value = value;
+      if (range.disabled !== (duration <= 0)) range.disabled = duration <= 0;
       const pct = duration > 0 ? Math.min(100, Math.max(0, (current / duration) * 100)) : 0;
-      range.style.setProperty('--pct', `${pct}%`);
+      if (range.style.getPropertyValue('--pct') !== `${pct}%`) range.style.setProperty('--pct', `${pct}%`);
     }
-    $('mediaElapsedTime').textContent = formatDuration(current);
-    $('mediaDurationTime').textContent = formatDuration(duration);
-
-    const muted = Boolean(tab.mutedInfo?.muted);
-    $('mediaMuteIcon').textContent = muted ? 'volume_off' : 'volume_up';
-
-    updateLyricsDisplay(title, artist, meta);
-    requestAnimationFrame(updateDockPush);
+    setMediaText('mediaElapsedTime', formatDuration(current));
+    setMediaText('mediaDurationTime', formatDuration(duration));
   }
 
   function updateMediaProgress() {
@@ -749,16 +757,7 @@ const AuraInfoShelf = (() => {
     const currentTime = Math.min(mediaProgressAnchor.duration || Infinity, Math.max(0, mediaProgressAnchor.currentTime + elapsed * rate));
     if (Math.floor(currentTime) !== Math.floor(mediaMeta.currentTime)) {
       mediaMeta = { ...mediaMeta, currentTime };
-      const range = $('mediaProgressRange');
-      if (!isSeeking && range) {
-        const duration = mediaMeta.duration || 0;
-        range.max = String(duration > 0 ? duration : 100);
-        range.value = String(duration > 0 ? currentTime : 0);
-        range.disabled = duration <= 0;
-        const pct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-        range.style.setProperty('--pct', `${pct}%`);
-      }
-      $('mediaElapsedTime').textContent = formatDuration(currentTime);
+      if (activePopover === 'media') renderMediaProgress(mediaMeta);
       updateLyricsDisplay(mediaMeta.title || activeMediaTab.title, getMediaArtist(activeMediaTab, mediaMeta), mediaMeta);
     }
   }
@@ -776,7 +775,11 @@ const AuraInfoShelf = (() => {
       const interval = lyricsEnabled && mediaMeta.domLyric && !mediaMeta.paused
         ? MEDIA_LYRIC_REFRESH_INTERVAL : MEDIA_CALIBRATION_INTERVAL;
       // Timer ticks must not invalidate a slower inspection or queue another one.
-      if (!mediaRefreshInFlight && Date.now() - lastMediaCalibrationAt >= interval) refreshMediaState();
+      if (!mediaRefreshInFlight && Date.now() - lastMediaCalibrationAt >= interval) {
+        const reuseTab = interval === MEDIA_LYRIC_REFRESH_INTERVAL &&
+          Date.now() - lastMediaDiscoveryAt < MEDIA_CALIBRATION_INTERVAL;
+        refreshMediaState(reuseTab);
+      }
       scheduleMediaProgressTick();
     }, delay);
   }
@@ -805,14 +808,16 @@ const AuraInfoShelf = (() => {
     });
   }
 
-  async function runMediaRefresh(generation) {
-    let candidate = null;
+  async function runMediaRefresh(generation, reuseTab) {
+    let candidate = reuseTab ? activeMediaTab : null;
     let meta = null;
     try {
-      const audibleTabs = await queryAudibleTabs();
-      if (generation !== mediaRefreshGeneration || document.hidden) return;
-      candidate = audibleTabs[0] || null;
-      if (!candidate && activeMediaTab) candidate = await tabsGet(activeMediaTab.id);
+      if (!candidate) {
+        const audibleTabs = await queryAudibleTabs();
+        if (generation !== mediaRefreshGeneration || document.hidden) return;
+        candidate = audibleTabs[0] || null;
+        if (!candidate && activeMediaTab) candidate = await tabsGet(activeMediaTab.id);
+      }
       if (generation !== mediaRefreshGeneration || document.hidden) return;
       if (!candidate) {
         clearActiveMedia();
@@ -821,6 +826,8 @@ const AuraInfoShelf = (() => {
       mediaInspectionTabId = candidate.id;
       meta = await inspectTabMedia(candidate.id);
       if (generation !== mediaRefreshGeneration || mediaRefreshQueued || document.hidden) return;
+      if (!meta) lastMediaDiscoveryAt = -Infinity;
+      else if (!reuseTab) lastMediaDiscoveryAt = Date.now();
       if (!meta && activeMediaTab?.id === candidate.id && mediaMeta) {
         // A transient inspection failure must not erase a still valid paused player.
         lastMediaCalibrationAt = Date.now();
@@ -853,7 +860,7 @@ const AuraInfoShelf = (() => {
     }
   }
 
-  function refreshMediaState() {
+  function refreshMediaState(reuseTab = false) {
     if (!globalThis.chrome?.tabs?.query || document.hidden) return;
     if (mediaRefreshInFlight) {
       mediaRefreshQueued = true;
@@ -863,7 +870,7 @@ const AuraInfoShelf = (() => {
     mediaRefreshQueued = false;
     mediaRefreshInFlight = true;
     const generation = ++mediaRefreshGeneration;
-    runMediaRefresh(generation).catch(() => {
+    runMediaRefresh(generation, reuseTab).catch(() => {
       if (generation === mediaRefreshGeneration && !activeMediaTab) clearActiveMedia();
     });
   }
@@ -917,6 +924,10 @@ const AuraInfoShelf = (() => {
     $('mediaPillBtn').addEventListener('click', (e) => {
       e.stopPropagation();
       openPopover('media');
+      if (activePopover === 'media' && activeMediaTab) {
+        updateMediaProgress();
+        renderMediaUI(activeMediaTab, mediaMeta);
+      }
     });
 
     $('calTodayBtn').addEventListener('click', () => {
@@ -1018,6 +1029,7 @@ const AuraInfoShelf = (() => {
 
     if (typeof chrome !== 'undefined' && chrome.tabs) {
       syncSpectrumButton();
+      syncMediaShelfControls();
       refreshMediaState();
       chrome.tabs.onUpdated?.addListener((tabId, changeInfo, tab) => {
         if (shouldRefreshForTabUpdate(tabId, changeInfo, tab)) refreshMediaState();
@@ -1046,23 +1058,38 @@ const AuraInfoShelf = (() => {
       : AuraI18n.t('spectrumConnect', '采集音频');
   }
 
-  function refresh(state) {
+  function refresh(state, keys = null) {
     stateRef = state;
-    const wasEnabled = lyricsEnabled;
-    lyricsEnabled = Boolean(state.mediaShowLyrics);
-    if (wasEnabled && !lyricsEnabled) {
-      for (const controller of lyricsPending.values()) controller.abort();
-      lyricsPending.clear();
+    // The app mutates its state in place. Use explicit fields, not object identity.
+    const changed = keys && new Set(keys);
+    const has = (...fields) => !changed || fields.some(key => changed.has(key));
+    const clock = has('timeFormat', 'showSeconds', 'dateFormat', 'language');
+    const controls = has('mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext');
+    if (clock) updateClockAndDate();
+    if (has('showSeconds')) scheduleClockUpdate();
+    if (has('musicSpectrum', 'language')) syncSpectrumButton();
+    if (controls) syncMediaShelfControls();
+    if (has('mediaShowLyrics')) {
+      const wasEnabled = lyricsEnabled;
+      lyricsEnabled = Boolean(state.mediaShowLyrics);
+      if (wasEnabled && !lyricsEnabled) {
+        for (const controller of lyricsPending.values()) controller.abort();
+        lyricsPending.clear();
+      }
+      if (!wasEnabled && lyricsEnabled && (activeMediaTab || mediaRefreshInFlight)) refreshMediaState();
     }
-    if (!wasEnabled && lyricsEnabled && (activeMediaTab || mediaRefreshInFlight)) refreshMediaState();
-    updateClockAndDate();
-    scheduleClockUpdate();
-    syncSpectrumButton();
-    syncMediaShelfControls();
-    if (activeMediaTab) renderMediaUI(activeMediaTab, mediaMeta);
-    updateDockPush();
-    if (activePopover === 'calendar') {
-      syncCalendarMode();
+    if (activeMediaTab && has('language')) {
+      renderMediaUI(activeMediaTab, mediaMeta);
+    } else {
+      if (activeMediaTab && has('mediaShowLyrics', 'mediaShelfShowLyrics')) {
+        const title = mediaMeta?.title || activeMediaTab.title || AuraI18n.t('mediaPlaying', 'Media');
+        updateLyricsDisplay(title, getMediaArtist(activeMediaTab, mediaMeta), mediaMeta);
+      }
+      if (clock || controls || has('mediaShelfWidth', 'dockPosition', 'pageScale', 'shelfPushDock')) updateDockPush();
+    }
+    if (activePopover === 'calendar' && has('language', 'calendarJapaneseEra', 'calShowCnFestivals',
+        'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays', 'calendarUseGoogleIframe')) {
+      if (has('calendarUseGoogleIframe')) syncCalendarMode();
       if (!usesGoogleCalendar()) renderCalendar(null);
     }
   }

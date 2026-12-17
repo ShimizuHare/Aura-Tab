@@ -1,6 +1,6 @@
 /* Central serialized settings backend for the MV3 extension. */
 if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
-  importScripts('settings-defaults.js');
+  importScripts('settings-defaults.js', 'shared/equal.js', 'storage/wallpaper-resources.js');
 }
 
 (() => {
@@ -31,9 +31,9 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
     });
   }
 
-  function writeStored(state) {
+  function writeBundle(state, resources = {}) {
     return new Promise((resolve, reject) => {
-      chrome.storage.local.set({ [STORAGE_KEY]: state }, () => {
+      chrome.storage.local.set({ [STORAGE_KEY]: state, ...resources }, () => {
         const lastError = chrome.runtime.lastError;
         if (lastError) return reject(lastError);
         resolve();
@@ -43,16 +43,21 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
 
   function currentState(data) {
     const saved = record(data) ? data : {};
-    return { ...clone(DEFAULT_STATE), ...saved, _auraRevision: Number.isSafeInteger(saved._auraRevision) && saved._auraRevision >= 0 ? saved._auraRevision : 0 };
+    return { ...clone(DEFAULT_STATE), ...saved,
+      _auraRevision: Number.isSafeInteger(saved._auraRevision) && saved._auraRevision >= 0 ? saved._auraRevision : 0 };
   }
 
-  function deepEqual(a, b) {
-    if (Object.is(a, b)) return true;
-    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
-    if (Array.isArray(a) !== Array.isArray(b)) return false;
-    const ak = Object.keys(a).sort();
-    const bk = Object.keys(b).sort();
-    return ak.length === bk.length && ak.every((key, i) => key === bk[i] && deepEqual(a[key], b[key]));
+  async function migrateLegacy(current) {
+    const { state, resources } = AuraWallpaperResources.split(current, {});
+    if (!Object.keys(resources).length) return current;
+    // One set replaces inline bytes and writes both resources without staging a second copy.
+    try {
+      await writeBundle(state, resources);
+      return state;
+    } catch {
+      // Keep the old representation usable and retry on the next load or write.
+      return current;
+    }
   }
 
   function validateLink(link, label = 'link') {
@@ -94,29 +99,27 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
   }
 
   async function runOperation(message) {
-    const stored = await readStored();
-    const current = currentState(stored);
-    if (message.action === 'load') return current;
-
-    let next = current;
+    const current = currentState(await readStored());
+    if (message.action === 'load') return migrateLegacy(current);
+    let next;
+    let patch = {};
     if (message.action === 'update') {
       validatePatch(message.patch);
-      const patch = filterImportedWallpaper(current, message);
+      patch = filterImportedWallpaper(current, message);
       if (!Object.keys(patch).length) return current;
-      next = { ...current, ...clone(patch) };
+      next = { ...current, ...patch };
     } else if (message.action === 'importSettings') {
       validateImport(message.patch, message.expectedRevision);
       if (current._auraRevision !== message.expectedRevision) throw error('IMPORT_CONFLICT', 'Settings changed since the import was prepared');
-      next = { ...current, ...clone(message.patch) };
+      patch = message.patch;
+      next = { ...current, ...patch };
     } else if (message.action === 'editLink') {
       next = applyLinkEdit(current, message.operation);
-    } else {
-      throw error('INVALID_ACTION', 'Unknown settings action');
-    }
+    } else throw error('INVALID_ACTION', 'Unknown settings action');
     next._auraRevision = current._auraRevision + 1;
     if (message.action === 'importSettings') next._auraImportRevision = next._auraRevision;
-    await writeStored(next);
-    const snapshot = clone(next);
+    const { state: snapshot, resources } = AuraWallpaperResources.split(next, patch);
+    await writeBundle(snapshot, resources);
     chrome.runtime.sendMessage({ type: 'aura-settings', event: 'committed', snapshot }, () => {
       // Broadcast errors are irrelevant to the already committed write.
       void chrome.runtime.lastError;
@@ -140,7 +143,7 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
         if (typeof operation.id !== 'string' || !operation.id) throw error('INVALID_ARGUMENT', 'Invalid link ID');
         if (index < 0) throw error('LINK_MISSING', 'Link does not exist');
         validateLink(operation.expected, 'expected link');
-        if (operation.expected.id !== operation.id || !deepEqual(links[index], operation.expected)) {
+        if (operation.expected.id !== operation.id || !auraEqual(links[index], operation.expected)) {
           throw error('LINK_CONFLICT', 'Link changed since it was read');
         }
         if (operation.type === 'delete') links.splice(index, 1);

@@ -38,16 +38,20 @@ globalThis.AuraTransfer = (() => {
     const url = new URL(value);
     check(url.hostname && !url.username && !url.password);
   }
-  function embedded(value) {
+  function embedded(value, validationCache) {
+    if (validationCache?.has(value)) return validationCache.get(value);
     if (typeof value !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif|avif|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,/i.test(value)) return false;
     const data = value.slice(value.indexOf(',') + 1);
-    try { return data.length > 0 && atob(data).length > 0; } catch { return false; }
+    let valid = false;
+    try { valid = data.length > 0 && atob(data).length > 0; } catch { valid = false; }
+    validationCache?.set(value, valid);
+    return valid;
   }
-  function validImage(value) {
-    if (embedded(value)) return true;
+  function validImage(value, validationCache) {
+    if (embedded(value, validationCache)) return true;
     try { web(value); return true; } catch { return false; }
   }
-  function validate(file) {
+  function validate(file, validationCache) {
     shape(file, ['format', 'schemaVersion', 'appVersion', 'settings', 'wallpaper', 'links']);
     check(file.format === 'aura-tab-settings' && [1, 2].includes(file.schemaVersion) &&
       typeof file.appVersion === 'string' && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(file.appVersion));
@@ -66,8 +70,8 @@ globalThis.AuraTransfer = (() => {
     check(typeof prefs.customAccent === 'string' && /^(?:#[a-f0-9]{6})?$/i.test(prefs.customAccent));
     shape(wp, ['type', 'custom', 'anime']);
     check(['none', 'bing', 'anime', 'custom'].includes(wp.type));
-    if ('custom' in wp) check(validImage(wp.custom), 'INVALID_WALLPAPER');
-    if (wp.type === 'anime') check(embedded(wp.anime), 'ANIME_UNAVAILABLE');
+    if ('custom' in wp) check(validImage(wp.custom, validationCache), 'INVALID_WALLPAPER');
+    if (wp.type === 'anime') check(embedded(wp.anime, validationCache), 'ANIME_UNAVAILABLE');
     else check(!('anime' in wp));
     if ('links' in file) {
       check(Array.isArray(file.links) && file.links.length <= 2000);
@@ -82,7 +86,7 @@ globalThis.AuraTransfer = (() => {
         check(['primary','secondary','tertiary','blue','green','coral','amber','violet'].includes(link.iconColor));
         check(typeof link.iconValue === 'string');
         if (link.iconType === 'image' && link.iconValue) {
-          if (!validImage(link.iconValue)) {
+          if (!validImage(link.iconValue, validationCache)) {
             throw Object.assign(new Error('Invalid icon'), { code: 'INVALID_ICON', linkName: link.name });
           }
         } else check(link.iconValue.length <= 256);
@@ -90,7 +94,7 @@ globalThis.AuraTransfer = (() => {
     }
     return file;
   }
-  function create(state, options, appVersion) {
+  function build(state, options, appVersion, validationCache) {
     const wallpaper = { type: state.wallpaperType };
     if (options.custom && state.wallpaperUrl) wallpaper.custom = state.wallpaperUrl;
     if (wallpaper.type === 'anime') wallpaper.anime = state.animeWallpaperUrl;
@@ -101,7 +105,47 @@ globalThis.AuraTransfer = (() => {
     const file = { format: 'aura-tab-settings', schemaVersion: extended ? 2 : 1, appVersion,
       settings: pick(state, extended ? fields : legacyFields), wallpaper };
     if (options.links) file.links = state.links.map(link => pick(link, linkFields));
-    return validate(file);
+    return validate(file, validationCache);
+  }
+  function create(state, options, appVersion) {
+    return build(state, options, appVersion);
+  }
+
+  // Count serialized UTF-8 without allocating another buffer for ASCII data URLs.
+  function part(text) {
+    let size = text.length;
+    if (!/[^\x00-\x7f]/.test(text)) return { text, size };
+    for (let i = 0; i < text.length; i++) {
+      const code = text.codePointAt(i);
+      if (code > 0xffff) { size += 2; i++; }
+      else if (code >= 0x800) size += 2;
+      else if (code >= 0x80) size++;
+    }
+    return { text, size };
+  }
+
+  // The dialog already owns one isolated snapshot. Discard this cache when it changes.
+  function exportSession(state, appVersion) {
+    const images = new Map(), previews = new Map();
+    let header, custom, anime, links;
+    return options => {
+      const key = (options.custom ? 1 : 0) + (options.links ? 2 : 0);
+      if (previews.has(key)) return previews.get(key);
+      const file = build(state, options, appVersion, images);
+      const wp = file.wallpaper;
+      // Keep create() property order. Leave wallpaper and the root object open.
+      header ??= part(JSON.stringify({ ...file, links: undefined, wallpaper: { type: wp.type } }).slice(0, -2));
+      const parts = [header];
+      if (wp.custom) parts.push(custom ??= part(',"custom":' + JSON.stringify(wp.custom)));
+      if (wp.anime) parts.push(anime ??= part(',"anime":' + JSON.stringify(wp.anime)));
+      parts.push(part('}'));
+      if (file.links) parts.push(links ??= part(',"links":' + JSON.stringify(file.links)));
+      parts.push(part('}'));
+      const size = parts.reduce((sum, p) => sum + p.size, 0);
+      const preview = { file, size, blob: () => new Blob(parts.map(p => p.text), { type: 'application/json' }) };
+      previews.set(key, preview);
+      return preview;
+    };
   }
   function parse(text) {
     check(typeof text === 'string' && new Blob([text]).size <= maxBytes);
@@ -129,5 +173,6 @@ globalThis.AuraTransfer = (() => {
     }
     return patch;
   }
-  return { create, parse, restore, maxBytes, validImage, embedded };
+  return { create, exportSession, parse, restore, maxBytes,
+    validImage: value => validImage(value), embedded: value => embedded(value) };
 })();

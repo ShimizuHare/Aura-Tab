@@ -32,7 +32,8 @@ class MdRipple extends HTMLElement {
     const parent = this.parentElement;
     if (!parent) return;
 
-    parent.addEventListener('pointerdown', (e) => {
+    this._surface = parent;
+    this._onPointerDown = (e) => {
       const rect = parent.getBoundingClientRect();
       const size = Math.max(rect.width, rect.height) * 2.1;
       const x = e.clientX - rect.left - size / 2;
@@ -57,7 +58,14 @@ class MdRipple extends HTMLElement {
       });
 
       setTimeout(() => wave.remove(), 480);
-    });
+    };
+    parent.addEventListener('pointerdown', this._onPointerDown);
+  }
+
+  disconnectedCallback() {
+    this._surface?.removeEventListener('pointerdown', this._onPointerDown);
+    this._surface = null;
+    this._onPointerDown = null;
   }
 }
 

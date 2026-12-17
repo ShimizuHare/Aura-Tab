@@ -26,7 +26,10 @@ globalThis.AuraTransferUI = (() => {
     const yes = el('Confirm'), cancel = el('Cancel'), error = el('Error');
     const options = () => ({ links: links.checked, custom: custom.checked });
     const mode = type => AuraI18n.t('wallpaper' + type[0].toUpperCase() + type.slice(1));
-    const encode = file => new Blob([JSON.stringify(file)], { type: 'application/json' });
+    function prepare(selected) {
+      session.prepare ??= AuraTransfer.exportSession(session.state, session.version);
+      return session.prepare(selected);
+    }
     let session = null;
     let generation = 0;
     let pickerGeneration = null;
@@ -48,7 +51,7 @@ globalThis.AuraTransferUI = (() => {
     }
     function render() {
       if (!session || busy) return;
-      const { file, state, version } = session;
+      const { file, state } = session;
       const wp = file?.wallpaper;
       el('LinksHint').hidden = !!file || !links.checked;
       el('CustomHint').hidden = !!file || !custom.checked;
@@ -65,13 +68,13 @@ globalThis.AuraTransferUI = (() => {
       } else {
         el('Note').textContent = state.wallpaperType === 'anime' ? t('Anime') : '';
         try {
-          const backup = AuraTransfer.create(state, options(), version);
+          if (custom.checked && state._customRef && !state.wallpaperUrl) throw new Error('Storage pending');
+          const { file: backup, size } = prepare(options());
           if (backup.schemaVersion === 2) {
             el('Note').textContent = [el('Note').textContent, t('V2')].filter(Boolean).join(' ');
           }
-          const blob = encode(backup);
-          if (blob.size > AuraTransfer.maxBytes) throw new Error('quota');
-          el('Summary').textContent = mode(state.wallpaperType) + ' · ' + (blob.size / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' KiB';
+          if (size > AuraTransfer.maxBytes) throw new Error('quota');
+          el('Summary').textContent = mode(state.wallpaperType) + ' · ' + (size / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' KiB';
         } catch (e) {
           yes.disabled = true;
           error.textContent = message(e);
@@ -84,11 +87,12 @@ globalThis.AuraTransferUI = (() => {
       if (before._auraRevision === next._auraRevision &&
           before.animeWallpaperUrl === next.animeWallpaperUrl) return false;
       // A previous opt-in does not cover a newly supplied private resource.
-      if (before.wallpaperUrl !== next.wallpaperUrl) custom.checked = false;
-      if (JSON.stringify(before.links) !== JSON.stringify(next.links)) links.checked = false;
-      custom.disabled = !next.wallpaperUrl;
+      if (before._customRef !== next._customRef || (!next._customRef && before.wallpaperUrl !== next.wallpaperUrl)) custom.checked = false;
+      if (!auraEqual(before.links, next.links)) links.checked = false;
+      custom.disabled = !(next._customRef || next.wallpaperUrl);
       custom.parentElement.hidden = custom.disabled;
       session.state = structuredClone(next);
+      session.prepare = null;
       render();
       if (!yes.disabled && before._auraRevision !== next._auraRevision) {
         error.textContent = t('Review');
@@ -119,7 +123,15 @@ globalThis.AuraTransferUI = (() => {
         const file = input ? AuraTransfer.parse(text) : null;
         if (file) await checkImages(file);
         if (request !== generation) return;
-        const state = structuredClone(await snapshot());
+        let current;
+        try {
+          current = await snapshot({ importing: Boolean(file) });
+        } catch (e) {
+          // Allow export of other settings even if a detached image cannot be read.
+          if (file || request !== generation || e.code !== 'WALLPAPER_UNAVAILABLE') throw e;
+          current = await snapshot({ custom: false });
+        }
+        const state = structuredClone(current);
         const version = globalThis.chrome?.runtime?.getManifest?.().version ||
           (await (await fetch('manifest.json')).json()).version;
         if (request !== generation) return;
@@ -131,7 +143,7 @@ globalThis.AuraTransferUI = (() => {
         el('CustomHint').textContent = t('CustomHint');
         links.disabled = !!file && !file.links;
         // The custom image is independent of the saved background mode.
-        custom.disabled = !(file ? file.wallpaper.custom : state.wallpaperUrl);
+        custom.disabled = !(file ? file.wallpaper.custom : state.wallpaperUrl || state._customRef);
         custom.parentElement.hidden = custom.disabled;
         links.checked = !links.disabled;
         custom.checked = !custom.disabled;
@@ -160,7 +172,26 @@ globalThis.AuraTransferUI = (() => {
       if (current && file) return open(file);
     });
     links.addEventListener('change', render);
-    custom.addEventListener('change', render);
+    custom.addEventListener('change', async () => {
+      const owner = session;
+      if (!owner || owner.file || !custom.checked || !owner.state._customRef || owner.state.wallpaperUrl) return render();
+      // A new private resource must be explicitly selected again after review.
+      const previous = owner.state;
+      yes.disabled = true;
+      try {
+        const next = await snapshot({ custom: true });
+        if (session !== owner || owner.state !== previous || !custom.checked || busy) return;
+        if (refreshExport(next)) return;
+        owner.state.wallpaperUrl = next.wallpaperUrl;
+        owner.prepare = null;
+        render();
+      } catch (e) {
+        if (session === owner && owner.state === previous && custom.checked) {
+          error.textContent = message(e);
+          error.hidden = false;
+        }
+      }
+    });
     cancel.addEventListener('click', close);
     scrim.addEventListener('click', e => { if (e.target === scrim) close(); });
     document.addEventListener('keydown', e => {
@@ -171,7 +202,7 @@ globalThis.AuraTransferUI = (() => {
     }, true);
     yes.addEventListener('click', async () => {
       if (!session || busy || yes.disabled) return;
-      const { state, file, version } = session;
+      const { state, file } = session;
       const selected = options();
       busy = true;
       yes.disabled = cancel.disabled = true;
@@ -185,13 +216,14 @@ globalThis.AuraTransferUI = (() => {
           await commit(patch, state._auraRevision);
           el('Status').textContent = t('Done');
         } else {
-          const data = AuraTransfer.create(state, selected, version);
-          await checkImages(data);
+          const backup = prepare(selected);
+          if (backup.size > AuraTransfer.maxBytes) throw new Error('quota');
+          await checkImages(backup.file);
           // Check after the asynchronous image decoding, immediately before download.
-          latest = await snapshot();
+          latest = await snapshot({ previous: state });
           if (latest._auraRevision !== state._auraRevision ||
               latest.animeWallpaperUrl !== state.animeWallpaperUrl) return;
-          download(encode(data));
+          download(backup.blob());
         }
         done = true;
       } catch (e) {
@@ -220,7 +252,7 @@ globalThis.AuraTransferUI = (() => {
       if (!target || target.file || target.state.wallpaperType !== 'anime' ||
           target.state.animeWallpaperUrl) return;
       try {
-        const next = await snapshot();
+        const next = await snapshot({ previous: target.state });
         if (target === session && !busy && !target.state.animeWallpaperUrl) refreshExport(next);
       } catch (e) {
         if (target === session && !busy) {

@@ -90,7 +90,7 @@ const AuraMonet = (() => {
     );
   }
 
-  function extractFromDrawable(drawable) {
+  function extractFromDrawable(drawable, onSample) {
     const canvas = document.createElement('canvas');
     const size = 48;
     canvas.width = size;
@@ -124,6 +124,7 @@ const AuraMonet = (() => {
       buckets.set(key, prev);
     }
 
+    if (buckets.size > 1) onSample?.(data);
     return [...buckets.values()]
       .sort((a, b) => b.score - a.score)
       .slice(0, 5)
@@ -131,70 +132,29 @@ const AuraMonet = (() => {
   }
 
   // Extract vibrant/dominant hex colors from an image URL or Data URL
-  async function extractFromImage(src) {
+  async function extractFromImage(src, onSample) {
     if (!src) return [];
     const fromImg = await new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          const size = 48;
-          canvas.width = size;
-          canvas.height = size;
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(img, 0, 0, size, size);
-          const { data } = ctx.getImageData(0, 0, size, size);
-
-          const buckets = new Map();
-          for (let i = 0; i < data.length; i += 4) {
-            const r = data[i];
-            const g = data[i + 1];
-            const b = data[i + 2];
-            const max = Math.max(r, g, b);
-            const min = Math.min(r, g, b);
-            const sat = max === 0 ? 0 : (max - min) / max;
-            const lum = (max + min) / 510;
-            if (lum < 0.12 || lum > 0.92) continue;
-
-            const qr = Math.round(r / 24) * 24;
-            const qg = Math.round(g / 24) * 24;
-            const qb = Math.round(b / 24) * 24;
-            const key = `${qr},${qg},${qb}`;
-            const weight = 1 + sat * 3.5;
-            const prev = buckets.get(key) || { r: 0, g: 0, b: 0, count: 0, score: 0 };
-            prev.r += r;
-            prev.g += g;
-            prev.b += b;
-            prev.count += 1;
-            prev.score += weight;
-            buckets.set(key, prev);
-          }
-
-          const sorted = [...buckets.values()]
-            .sort((a, b) => b.score - a.score)
-            .slice(0, 5)
-            .map((c) => rgbToHex(c.r / c.count, c.g / c.count, c.b / c.count));
-
-          resolve(sorted);
-        } catch {
-          resolve([]);
-        }
+        try { resolve(extractFromDrawable(img, onSample)); }
+        catch { resolve(null); }
       };
-      img.onerror = () => resolve([]);
+      img.onerror = () => resolve(null);
       img.src = src;
     });
 
-    if (fromImg.length > 0) return fromImg;
+    // A readable picture may legitimately have no usable colors.
+    if (fromImg !== null) return fromImg;
 
     // Fallback via extension fetch() to bypass image CORS tainting
     try {
       const res = await fetch(src);
       const blob = await res.blob();
       const bmp = await createImageBitmap(blob);
-      const colors = extractFromDrawable(bmp);
-      bmp.close?.();
-      return colors;
+      try { return extractFromDrawable(bmp, onSample); }
+      finally { bmp.close?.(); }
     } catch {
       return [];
     }

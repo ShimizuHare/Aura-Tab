@@ -102,6 +102,7 @@
   let wpFadeTimer = null;
   let currentWpSrc = '';
   let wallpaperGeneration = 0;
+  let monetPalette = null;
   let transferUI;
 
   // Settings Window
@@ -166,6 +167,7 @@
   const animeProgress = $('animeProgress');
   const wallpaperUrlInput = $('wallpaperUrlInput');
   const wallpaperFileInput = $('wallpaperFileInput');
+  const wallpaperWebpSwitch = $('wallpaperWebpSwitch');
   const wpBlurRange = $('wpBlurRange');
   const wpDimRange = $('wpDimRange');
   const timeFormatPills = document.querySelectorAll('#timeFormatPills .mode-pill');
@@ -223,6 +225,8 @@
   const colorDots = document.querySelectorAll('.color-dot');
   const linkIconUrlInput = $('linkIconUrlInput');
   const linkIconFileInput = $('linkIconFileInput');
+  const imageDraft = AuraLinkIcons.imageDraft(linkIconUrlInput);
+  let previewLink = null;
   const iconReadError = $('iconReadError');
   const dialogCancelBtn = $('dialogCancelBtn');
 
@@ -345,11 +349,13 @@
     if (has('spectrumOpacity', 'spectrumRadius') && typeof AuraSpectrum !== 'undefined') AuraSpectrum.setOptions({ opacity: state.spectrumOpacity, radius: state.spectrumRadius });
     // Only synchronize the URL field when the committed URL itself changed.
     syncSettingsUI(has('wallpaperUrl') && document.activeElement !== wallpaperUrlInput, changed);
-    if (has('timeFormat', 'showSeconds', 'calendarJapaneseEra', 'dateFormat', 'calShowCnFestivals', 'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays', 'calendarUseGoogleIframe', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext', 'shelfPushDock', 'musicSpectrum')) AuraInfoShelf.refresh(state);
+    if (has('timeFormat', 'showSeconds', 'calendarJapaneseEra', 'dateFormat', 'calShowCnFestivals', 'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays', 'calendarUseGoogleIframe', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext', 'shelfPushDock', 'musicSpectrum')) AuraInfoShelf.refresh(state, keys);
     else if (has('mediaShelfWidth', 'dockPosition', 'pageScale')) AuraInfoShelf.updateDockPush();
     if (has('language')) void refreshLanguage().catch(reportSettingsError);
     if (has('wallpaperBlur', 'wallpaperDim')) syncWallpaperSliders();
-    if (has('wallpaperType', 'wallpaperUrl', 'bingWallpaperUrl', 'animeWallpaperUrl')) {
+    if (has('wallpaperType') || (state.wallpaperType === 'custom' && has('wallpaperUrl', '_customRef')) ||
+        (state.wallpaperType === 'anime' && has('animeWallpaperUrl', '_animeRef')) ||
+        (state.wallpaperType === 'bing' && has('bingWallpaperUrl'))) {
       await applyWallpaper(false, { remote: true });
     } else if (has('monetEnabled', 'customAccent')) {
       await runMonetExtraction(false, true);
@@ -466,7 +472,7 @@
       img.onerror = () => {
         const mono = document.createElement('span');
         mono.className = monogramClass;
-        mono.textContent = (link.name || '?').slice(0, 1).toUpperCase();
+        mono.textContent = (img.alt || '?').slice(0, 1).toUpperCase();
         img.replaceWith(mono);
       };
       return { style, node: img };
@@ -481,7 +487,7 @@
       img.onerror = () => {
         const mono = document.createElement('span');
         mono.className = monogramClass;
-        mono.textContent = (link.name || '?').slice(0, 1).toUpperCase();
+        mono.textContent = (img.alt || '?').slice(0, 1).toUpperCase();
         img.replaceWith(mono);
       };
       return { style: `--item-bg: var(--md-sys-color-surface-container-highest); --item-fg: var(--md-sys-color-on-surface);`, node: img };
@@ -553,41 +559,78 @@
     return typeof src === 'string' ? src : '';
   }
 
-  async function runMonetExtraction(forceApply = false, remote = false) {
+  function monetPaletteVisible() {
+    return !settingsWindow.hidden && activeSettingsPage === 'appearance' && settingsWindow.dataset.settingsView === 'detail';
+  }
+
+  function clearMonetPalette() {
+    if (monetPalette) monetPaletteRow.replaceChildren();
+    monetPalette = null;
+    monetPaletteRow.hidden = true;
+  }
+
+  function showMonetPalette() {
+    if (state.monetEnabled && monetPaletteVisible()) {
+      void runMonetExtraction(false, true).catch(reportSettingsError);
+    }
+  }
+
+  async function runMonetExtraction(forceApply = false, remote = false, invalidate = false) {
     const generation = wallpaperGeneration;
     const previousAccent = state.customAccent;
     const src = getActiveWallpaperSrc();
-    if (!state.monetEnabled || !src) {
-      monetPaletteRow.hidden = true;
-      return;
+    if (invalidate || monetPalette?.src !== src || !state.monetEnabled) clearMonetPalette();
+    if (!state.monetEnabled || !src) return;
+    const chooseAccent = !remote && (forceApply || !previousAccent);
+    if (!chooseAccent && !monetPaletteVisible()) return;
+
+    // Keep just this page's current palette. Share the promise while sampling.
+    const entry = monetPalette ??= { src, result: AuraMonetPreferences.sample(src), buttons: [] };
+    let palette;
+    try {
+      palette = await entry.result;
+    } catch {
+      palette = { colors: [] };
     }
-    const colors = await AuraMonet.extractFromImage(src);
-    if (generation !== wallpaperGeneration || !state.monetEnabled || src !== getActiveWallpaperSrc()) return;
+    if (entry !== monetPalette || generation !== wallpaperGeneration || !state.monetEnabled || src !== getActiveWallpaperSrc()) return;
+    const { colors } = palette;
     if (colors.length === 0) {
+      monetPalette = null;
       monetPaletteRow.hidden = true;
       return;
     }
-    if (!remote && previousAccent === state.customAccent && (forceApply || !state.customAccent)) {
-      state.customAccent = colors[0];
-      applyAppearance(false);
+    const target = chooseAccent && previousAccent === state.customAccent
+      ? AuraMonetPreferences.preferred(palette) : state.customAccent;
+    if (target !== state.customAccent) {
+      state.customAccent = target;
+      applyAppearance(false, new Set(['customAccent']));
       void persistSettings(['customAccent']);
     }
-    monetPaletteRow.hidden = false;
-    monetPaletteRow.replaceChildren();
-    colors.forEach((hex) => {
+    if (!monetPaletteVisible()) return;
+    function markSelection() {
+      entry.buttons.forEach(btn => {
+        btn.className = `monet-chip${state.customAccent === btn.title ? ' is-active' : ''}`;
+      });
+    }
+    if (!entry.buttons.length) colors.forEach((hex) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `monet-chip${state.customAccent === hex ? ' is-active' : ''}`;
       btn.style.background = hex;
       btn.title = hex;
       btn.addEventListener('click', () => {
+        if (monetPalette !== entry || !state.monetEnabled || src !== getActiveWallpaperSrc()) return;
+        AuraMonetPreferences.remember(palette, hex);
+        if (state.customAccent === hex) return;
         state.customAccent = hex;
-        applyAppearance(false);
+        applyAppearance(false, new Set(['customAccent']));
         void persistSettings(['customAccent']);
-        runMonetExtraction(false);
+        markSelection();
       });
+      entry.buttons.push(btn);
       monetPaletteRow.appendChild(btn);
     });
+    markSelection();
+    monetPaletteRow.hidden = false;
   }
 
   async function fetchBingDaily(force, generation) {
@@ -616,7 +659,7 @@
   }
 
   async function fetchAnimeWallpaper(force, generation) {
-    if (!force && state.animeWallpaperUrl) return;
+    if (!force && (state.animeWallpaperUrl || state._animeRef)) return;
     if (animeProgress) animeProgress.hidden = false;
     if (refreshAnimeBtn) refreshAnimeBtn.disabled = true;
     try {
@@ -696,11 +739,22 @@
       activeWpSlot = nextSlot;
       nextImg.classList.add('is-visible');
       prevImg.classList.remove('is-visible');
+      if (prevImg.src) {
+        // Allow the 640 ms crossfade to finish. A reused slot owns its new handlers.
+        const retire = prevImg.retireTimer = setTimeout(() => {
+          if (prevImg.retireTimer === retire && activeWpSlot === nextSlot && !prevImg.onload) {
+            prevImg.retireTimer = null;
+            prevImg.removeAttribute('src');
+          }
+        }, 700);
+      }
       wallpaperLayer.hidden = false;
       bodyEl.classList.add('has-wallpaper');
       if (initial) measurePage('wallpaper-show-request');
       if (state.wallpaperType === 'anime' && nextImg.naturalWidth > 0) void transferUI?.wallpaperReady();
     }
+    clearTimeout(nextImg.retireTimer);
+    nextImg.retireTimer = null;
     nextImg.onload = reveal;
     nextImg.onerror = () => {
       if (!isCurrent()) return;
@@ -757,6 +811,21 @@
     wpSliders.hidden = state.wallpaperType === 'none';
 
     syncWallpaperSliders();
+    if (!persist && !force && (state._customRef || state._animeRef)) {
+      const pending = AuraWallpaperLoader.prepare(state, AuraStorage, measurePage);
+      if (pending) {
+        try { await pending; }
+        catch (error) {
+          if (generation === wallpaperGeneration) {
+            discardStaleStartupWallpaper();
+            clearMonetPalette();
+            console.warn('Aura Tab wallpaper unavailable', error.code);
+          }
+          return;
+        }
+        if (generation !== wallpaperGeneration || !getActiveWallpaperSrc()) return;
+      }
+    }
 
     if (state.wallpaperType === 'bing') {
       if (remote) bingWallpaperTitle.textContent = state.bingWallpaperTitle || 'Bing Daily';
@@ -797,12 +866,12 @@
 
     if (state.monetEnabled && src) {
       // A new tab reuses its saved shade. Only the tab that changed the
-      // wallpaper chooses and publishes a new dominant color.
+      // wallpaper restores its choice or publishes the new dominant color.
       const changed = recolor || (refreshed && (force || src !== previousSrc));
       const keepAccent = remote || restoring || state.customAccent !== startingAccent;
-      await runMonetExtraction(Boolean(changed), keepAccent);
+      await runMonetExtraction(Boolean(changed), keepAccent, persist || Boolean(refreshed));
     } else {
-      monetPaletteRow.hidden = true;
+      clearMonetPalette();
     }
   }
 
@@ -865,43 +934,12 @@
     }, 450);
   }
 
+  let updateDock;
   function renderDock() {
-    const pinned = state.links.filter((l) => l.pinned);
-    dockItems.replaceChildren();
-
-    pinned.forEach((link) => {
-      const a = document.createElement('a');
-      a.className = 'dock-item';
-      a.href = normalizeUrl(link.url);
-      if (state.linkTarget === 'blank') {
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-      }
-      a.setAttribute('data-tooltip', link.name);
-      a.setAttribute('aria-label', link.name);
-
-      const surface = document.createElement('div');
-      surface.className = 'dock-item__surface';
-      const { style, node } = buildLinkIconContent(link, 'dock-item__img', 'dock-item__monogram');
-      surface.setAttribute('style', style);
-
-      const ripple = document.createElement('md-ripple');
-      surface.append(ripple, node);
-      a.appendChild(surface);
-
-      a.addEventListener('click', (e) => {
-        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        triggerAndroid12Launch(link, surface, a.href);
-      });
-
-      a.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        openContextMenu(e.clientX, e.clientY, link.id, a);
-      });
-
-      dockItems.appendChild(a);
+    updateDock ??= createAuraDock(dockItems, {
+      normalizeUrl, buildIcon: buildLinkIconContent, launch: triggerAndroid12Launch, menu: openContextMenu,
     });
+    updateDock(state.links, state.linkTarget);
   }
 
   let launcherDirty = true;
@@ -1003,7 +1041,7 @@
         const reuse = prev && prev.name === link.name && prev.url === link.url &&
           prev.pinned === link.pinned && prev.iconType === link.iconType &&
           prev.iconValue === link.iconValue && prev.iconColor === link.iconColor &&
-          JSON.stringify(prev.lawniconDef) === JSON.stringify(link.lawniconDef);
+          auraEqual(prev.lawniconDef, link.lawniconDef);
         const tile = reuse ? old.tile : createLauncherTile(link);
         if (state.linkTarget === 'blank' && tile.target !== '_blank') {
           tile.target = '_blank';
@@ -1353,7 +1391,9 @@
     settingsWindow.classList.toggle('is-two-pane', twoPane);
     if (twoPane) {
       if (settingsBackBtn) settingsBackBtn.hidden = true;
+      const wasNav = settingsWindow.dataset.settingsView === 'nav';
       settingsWindow.dataset.settingsView = 'detail';
+      if (wasNav) showMonetPalette();
     } else {
       const view = settingsWindow.dataset.settingsView || 'nav';
       settingsWindow.dataset.settingsView = view;
@@ -1377,6 +1417,7 @@
       if (settingsBackBtn) settingsBackBtn.hidden = false;
       settingsBackBtn?.focus({ preventScroll: true });
     }
+    showMonetPalette();
     if (settingsWindowBody) settingsWindowBody.scrollTop = 0;
     requestAnimationFrame(() => window._updateSettingsScrollbar?.());
   }
@@ -1423,7 +1464,7 @@
     applyEngine(state.engine, false);
     syncSettingsUI(false, new Set(['language']));
     if (expGoogleKeepSwitch && state.expGoogleKeep) renderLauncher(true);
-    AuraInfoShelf.refresh(state);
+    AuraInfoShelf.refresh(state, ['language']);
   }
 
   function syncLyricsSettings() {
@@ -1458,6 +1499,7 @@
     range('dragEffectIntensity', dragIntensityRange, 1.0);
     if (has('musicSpectrum')) musicSpectrumSwitch.checked = Boolean(state.musicSpectrum);
     if (has('searchSuggestionsEnabled')) searchSuggestionsSwitch.checked = state.searchSuggestionsEnabled !== false;
+    if (has('wallpaperWebp')) wallpaperWebpSwitch.checked = state.wallpaperWebp !== false;
     range('spectrumOpacity', spectrumOpacityRange, 42);
     range('spectrumRadius', spectrumRadiusRange, 8);
     if (has('musicSpectrum') || has('language')) syncSpectrumSettingsUI();
@@ -1496,7 +1538,11 @@
       row.classList.toggle('is-active', active);
       row.setAttribute('aria-checked', String(active));
     });
-    if (syncUrl) wallpaperUrlInput.value = state.wallpaperUrl || '';
+    if (syncUrl) {
+      // Local uploads share the URL slot. Never lay out their Base64 as editable text.
+      const url = state.wallpaperUrl || '';
+      wallpaperUrlInput.value = /^data:/i.test(url) ? '' : url;
+    }
     if (!changed) syncAllSliders();
   }
 
@@ -1714,7 +1760,7 @@
   function currentIconDraft() {
     const base = { iconType: draftIconType, iconColor: draftIconColor };
     if (draftIconType === 'lawnicon') return { ...base, ...draftLawnicon };
-    return { ...base, iconValue: draftIconType === 'image' ? linkIconUrlInput.value.trim() : draftMaterialIcon };
+    return { ...base, iconValue: draftIconType === 'image' ? imageDraft.read() : draftMaterialIcon };
   }
 
   function updateDialogPreview() {
@@ -1726,9 +1772,8 @@
     const needsIcon = tempLink.iconType === 'lawnicon' && !hasLawnicon(tempLink);
     dialogSaveBtn.disabled = needsIcon || pendingIconReader !== null;
     lawniconHint.hidden = !needsIcon;
-    const { style, node } = buildLinkIconContent(tempLink, 'preview-img', 'dock-item__monogram');
-    dialogIconPreview.setAttribute('style', style);
-    dialogIconPreview.replaceChildren(node);
+    AuraLinkIcons.update(dialogIconPreview, previewLink, tempLink, buildLinkIconContent, 'preview-img');
+    previewLink = tempLink;
   }
 
   function setIconTypeTab(type) {
@@ -1769,7 +1814,8 @@
     draftMaterialIcon = link?.iconType === 'material' ? link.iconValue : 'public';
     draftLawnicon = link?.iconType === 'lawnicon' && hasLawnicon(link)
       ? { iconValue: link.iconValue, lawniconDef: link.lawniconDef } : null;
-    linkIconUrlInput.value = link?.iconType === 'image' ? link.iconValue : '';
+    imageDraft.reset(link?.iconType === 'image' ? link.iconValue : '');
+    previewLink = null;
     if (lawniconSearchInput) lawniconSearchInput.value = '';
 
     colorDots.forEach((d) => d.classList.toggle('is-active', d.dataset.color === draftIconColor));
@@ -1788,6 +1834,9 @@
     $('linkSaveNotice')?.remove();
     editingId = null;
     editingOriginal = null;
+    imageDraft.reset();
+    previewLink = null;
+    dialogIconPreview.replaceChildren();
     AuraModal.close(linkDialogScrim);
   }
 
@@ -1928,13 +1977,22 @@
 
   function bindSettingsTransfer() {
     transferUI = AuraTransferUI.bind({
-      async snapshot() {
+      async snapshot({ importing = false, custom = true, previous } = {}) {
         if (!await settingsController.flush()) throw new Error('Storage pending');
         const stored = await AuraStorage.load();
+        if (importing) return stored;
+        if (custom && stored._customRef) {
+          // Do not read an unreviewed replacement on the final revision check.
+          if (!previous) stored.wallpaperUrl = await AuraStorage.readWallpaper(stored, 'custom');
+          else if (previous._customRef === stored._customRef) stored.wallpaperUrl = previous.wallpaperUrl;
+        }
         // The layer can still show a private image during a mode change.
         // Never copy it into the anime slot, even if the cache is empty.
         if (stored.wallpaperType === 'anime') {
           const active = activeWpSlot === 'A' ? wallpaperImgA : wallpaperImgB;
+          if (stored._animeRef && stored._animeRef === state._animeRef) {
+            stored.animeWallpaperUrl = state.animeWallpaperUrl;
+          }
           const cached = stored.animeWallpaperUrl;
           // currentWpSrc can point at the next image before it becomes visible.
           if (state.wallpaperType !== 'anime' || state.animeWallpaperUrl !== cached ||
@@ -1978,7 +2036,6 @@
       searchClearBtn.hidden = searchInput.value.length === 0;
       scheduleSuggestions(searchInput.value);
     });
-
     searchInput.addEventListener('focus', () => {
       if (state.searchSuggestionsEnabled !== false && searchInput.value.trim() && currentSuggestions.length === 0) {
         scheduleSuggestions(searchInput.value);
@@ -2071,6 +2128,7 @@
         state.seed = el.dataset.seed;
         state.customAccent = '';
         state.monetEnabled = false;
+        clearMonetPalette();
         applyAppearance(false);
         void persistSettings(['seed', 'customAccent', 'monetEnabled']);
       });
@@ -2086,6 +2144,7 @@
     customAccentPicker.addEventListener('input', () => {
       state.customAccent = customAccentPicker.value;
       state.monetEnabled = false;
+      clearMonetPalette();
       applyAppearance(false);
       void persistSettings(['customAccent', 'monetEnabled']);
     });
@@ -2096,7 +2155,7 @@
         state.customAccent = '';
         applyAppearance(false);
         void persistSettings(['monetEnabled', 'customAccent']);
-        monetPaletteRow.hidden = true;
+        clearMonetPalette();
       } else {
         void persistSettings(['monetEnabled', 'customAccent']);
         await runMonetExtraction(true);
@@ -2166,7 +2225,7 @@
         if (typeof AuraSpectrum !== 'undefined') AuraSpectrum.stopCapture();
       }
       syncSpectrumSettingsUI();
-      AuraInfoShelf.refresh(state);
+      AuraInfoShelf.refresh(state, ['musicSpectrum']);
     });
 
     spectrumOpacityRange.addEventListener('input', () => {
@@ -2195,13 +2254,13 @@
         await AuraSpectrum.startCapture();
       }
       syncSpectrumSettingsUI();
-      AuraInfoShelf.refresh(state);
+      AuraInfoShelf.refresh(state, ['musicSpectrum']);
     });
 
     if (typeof AuraSpectrum !== 'undefined') {
       AuraSpectrum.setOnStatusChange(() => {
         syncSpectrumSettingsUI();
-        AuraInfoShelf.refresh(state);
+        AuraInfoShelf.refresh(state, ['musicSpectrum']);
       });
     }
 
@@ -2227,6 +2286,7 @@
 
     wallpaperTypeTabs.forEach((tab) => {
       tab.addEventListener('click', () => {
+        if (state.wallpaperType === tab.dataset.wpType) return;
         state.wallpaperType = tab.dataset.wpType;
         void persistSettings(['wallpaperType']);
         void applyWallpaper(false, { recolor: true });
@@ -2241,7 +2301,17 @@
       await applyWallpaper(false, { force: true });
     });
 
-    wallpaperUrlInput.addEventListener('input', () => wallpaperUrlInput.setCustomValidity(''));
+    wallpaperWebpSwitch.addEventListener('change', () => {
+      state.wallpaperWebp = wallpaperWebpSwitch.checked;
+      void persistSettings(['wallpaperWebp']);
+    });
+
+    wallpaperUrlInput.addEventListener('input', () => {
+      latestUpload = null;
+      globalThis.AuraWallpaperUpload?.cancel?.();
+      wallpaperUrlInput.setCustomValidity('');
+    });
+    let latestUpload = null;
     wallpaperUrlInput.addEventListener('change', () => {
       const value = wallpaperUrlInput.value.trim();
       const invalid = value && !AuraTransfer.validImage(value);
@@ -2250,26 +2320,45 @@
         wallpaperUrlInput.reportValidity();
         return;
       }
+      latestUpload = null;
       state.wallpaperUrl = value;
       state.wallpaperType = 'custom';
+      if (/^data:/i.test(value)) wallpaperUrlInput.value = '';
       applyWallpaper();
     });
 
-    wallpaperFileInput.addEventListener('change', (e) => {
+    wallpaperFileInput.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       e.target.value = '';
-      const generation = ++wallpaperGeneration;
+      const generation = wallpaperGeneration;
+      const imported = state._auraImportRevision;
       const reader = new FileReader();
+      latestUpload = reader;
+      const optimize = state.wallpaperWebp !== false && ['image/png', 'image/jpeg'].includes(file.type);
+      if (!optimize) globalThis.AuraWallpaperUpload?.cancel?.();
+      const selected = optimize ? await AuraWallpaperUpload.convert(file) : file;
+      if (latestUpload !== reader) return;
+      if (!selected || state._auraImportRevision !== imported) {
+        latestUpload = null;
+        return;
+      }
       reader.onload = () => {
-        if (generation !== wallpaperGeneration) return;
+        if (latestUpload !== reader) return;
+        latestUpload = null;
+        if (state._auraImportRevision !== imported || !reader.result) return;
         state.wallpaperUrl = String(reader.result || '');
-        state.wallpaperType = 'custom';
         wallpaperUrlInput.setCustomValidity('');
         wallpaperUrlInput.value = '';
+        if (generation !== wallpaperGeneration && state.wallpaperType !== 'custom') {
+          void persistSettings(['wallpaperUrl']);
+          return;
+        }
+        state.wallpaperType = 'custom';
         applyWallpaper();
       };
-      reader.readAsDataURL(file);
+      reader.onerror = reader.onabort = () => { if (latestUpload === reader) latestUpload = null; };
+      reader.readAsDataURL(selected);
     });
 
     wpBlurRange.addEventListener('input', () => {
@@ -2301,20 +2390,20 @@
         state.timeFormat = p.dataset.timeFormat;
         void persistSettings(['timeFormat']);
         syncSettingsUI(false, new Set(['timeFormat']));
-        AuraInfoShelf.refresh(state);
+        AuraInfoShelf.refresh(state, ['timeFormat']);
       });
     });
 
     showSecondsSwitch.addEventListener('change', () => {
       state.showSeconds = showSecondsSwitch.checked;
       void persistSettings(['showSeconds']);
-      AuraInfoShelf.refresh(state);
+      AuraInfoShelf.refresh(state, ['showSeconds']);
     });
 
     calendarJapaneseEraSwitch.addEventListener('change', () => {
       state.calendarJapaneseEra = calendarJapaneseEraSwitch.checked;
       void persistSettings(['calendarJapaneseEra']);
-      AuraInfoShelf.refresh(state);
+      AuraInfoShelf.refresh(state, ['calendarJapaneseEra']);
     });
 
     function closeDateFormatMenu() {
@@ -2336,7 +2425,7 @@
         state.dateFormat = opt.dataset.value;
         void persistSettings(['dateFormat']);
         syncSettingsUI(false, new Set(['dateFormat']));
-        AuraInfoShelf.refresh(state);
+        AuraInfoShelf.refresh(state, ['dateFormat']);
         closeDateFormatMenu();
       });
     });
@@ -2388,7 +2477,7 @@
         state[key] = sw.checked;
         if (sw === mediaShowLyricsSwitch) syncLyricsSettings();
         void persistSettings([key]);
-        AuraInfoShelf.refresh(state);
+        AuraInfoShelf.refresh(state, [key]);
       });
     });
 
@@ -2403,7 +2492,7 @@
       sw.addEventListener('change', () => {
         state[key] = sw.checked;
         void persistSettings([key]);
-        AuraInfoShelf.refresh(state);
+        AuraInfoShelf.refresh(state, [key]);
       });
     });
 
@@ -2495,8 +2584,17 @@
 
     linkNameInput.addEventListener('input', updateDialogPreview);
     linkUrlInput.addEventListener('input', updateDialogPreview);
+    linkIconUrlInput.addEventListener('paste', (event) => {
+      const value = event.clipboardData?.getData('text/plain').trim();
+      if (!/^data:image\//i.test(value)) return;
+      event.preventDefault();
+      cancelIconRead();
+      imageDraft.reset(value);
+      updateDialogPreview();
+    });
     linkIconUrlInput.addEventListener('input', () => {
       cancelIconRead();
+      imageDraft.input();
       updateDialogPreview();
     });
 
@@ -2512,7 +2610,7 @@
       const finish = (value) => {
         if (session !== linkDialogSession || reader !== pendingIconReader || draftIconType !== 'image') return;
         pendingIconReader = null;
-        if (value) linkIconUrlInput.value = value;
+        if (value) imageDraft.reset(value);
         iconReadError.hidden = Boolean(value);
         updateDialogPreview();
       };
@@ -2636,7 +2734,7 @@
     try {
       const started = globalThis.performance?.now();
       state = await settingsController.load();
-      measurePage('settings-read', started);
+      if (!globalThis.AuraStorage?.early) measurePage('settings-read', started);
       applyAppearance(false);
     } finally {
       globalThis.AuraThemePreview?.reveal();
@@ -2648,6 +2746,14 @@
     const localSrc = state.wallpaperType === 'anime' || state.wallpaperType === 'custom'
       ? getActiveWallpaperSrc() : '';
     if (localSrc.startsWith('data:image/')) loadWallpaperSlot(localSrc, true);
+    else if (state._customRef || state._animeRef) {
+      const early = AuraWallpaperLoader.prepare(state, AuraStorage, measurePage);
+      early?.then(ready => {
+        if (ready && !settingsReady && getActiveWallpaperSrc().startsWith('data:image/')) {
+          loadWallpaperSlot(getActiveWallpaperSrc(), true);
+        }
+      }).catch(() => {}); // The regular pass retries or reports an unavailable resource.
+    }
     loadWebFonts();
     // Before settingsReady, the controller merges newer preferences without rendering.
     let requestedLanguage;
@@ -2655,7 +2761,7 @@
       requestedLanguage = state.language;
       await AuraI18n.load(requestedLanguage);
     } while (requestedLanguage !== state.language);
-    if (localSrc) discardStaleStartupWallpaper();
+    if (localSrc || state._customRef || state._animeRef) discardStaleStartupWallpaper();
     applyEngine(state.engine, false);
     if (firstRevision !== state._auraRevision) applyAppearance(false);
     renderDock();

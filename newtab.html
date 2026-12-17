@@ -6,6 +6,9 @@
   <title>新标签页</title>
   <script src="scripts/monet.js"></script>
   <script src="scripts/theme-startup.js"></script>
+  <!-- Start the single authoritative load while the document and UI scripts parse. -->
+  <script src="scripts/storage/wallpaper-resources.js"></script>
+  <script src="scripts/storage.js" data-startup></script>
 
   <!-- Keep external font requests dormant until the local welcome screen is accepted. -->
   <template id="webFonts">
@@ -463,7 +466,7 @@
             <div class="settings-row">
               <div>
                 <div class="settings-row__label" data-i18n="settingsMonet">壁纸莫奈取色</div>
-                <div class="settings-row__desc" data-i18n="settingsMonetDesc">更换或刷新图片壁纸时自动应用新主色。纯净画布（纯色背景）不取色。</div>
+                <div class="settings-row__desc" data-i18n="settingsMonetDesc">每张壁纸默认使用第一色。选择其他颜色会为这张图记住偏好，选回第一色即可清除。纯色背景不取色。</div>
               </div>
               <md-switch id="monetSwitch"></md-switch>
             </div>
@@ -581,6 +584,13 @@
                 data-i18n-placeholder="wallpaperUrlPlaceholder"
                 placeholder="输入壁纸图片链接或点击下方上传"
               />
+              <div class="settings-row">
+                <div>
+                  <span class="settings-row__label" id="wallpaperWebpLabel" data-i18n="wallpaperWebp">上传时转为 WebP</span>
+                  <div class="settings-row__desc" id="wallpaperWebpDesc" data-i18n="wallpaperWebpDesc">静态 PNG 和 JPEG 保留原分辨率，以质量 85 压缩，节省空间并加快加载。转换后只保存 WebP，备份也使用该版本。</div>
+                </div>
+                <md-switch id="wallpaperWebpSwitch" aria-labelledby="wallpaperWebpLabel" aria-describedby="wallpaperWebpDesc" checked></md-switch>
+              </div>
               <label class="upload-dropzone" for="wallpaperFileInput">
                 <md-icon>wallpaper</md-icon>
                 <span data-i18n="wallpaperUpload">上传本地壁纸</span>
@@ -1127,7 +1137,7 @@
 
   <script src="scripts/md3e-components.js"></script>
   <script src="scripts/settings-defaults.js"></script>
-  <script src="scripts/storage.js"></script>
+  <script src="scripts/shared/equal.js"></script>
   <script src="scripts/settings-controller.js"></script>
   <script src="scripts/settings-transfer.js"></script>
   <script src="scripts/modal.js"></script>
@@ -1165,6 +1175,11 @@
 
   <script src="scripts/cursor.js"></script>
   <script src="scripts/info-shelf.js"></script>
+  <script src="scripts/appearance/monet-preferences.js"></script>
+  <script src="scripts/launcher/icons.js"></script>
+  <script src="scripts/launcher/dock.js"></script>
+  <script src="scripts/wallpaper/wallpaper-loader.js"></script>
+  <script src="scripts/wallpaper/wallpaper-upload.js"></script>
   <script src="scripts/app.js"></script>
 </body>
 </html>

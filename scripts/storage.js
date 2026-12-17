@@ -3,6 +3,7 @@
   const extension = typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime?.sendMessage && chrome.storage?.local;
   const listeners = new Set();
   let latestSnapshot = null;
+  let initialLoad = null;
 
   let localQueue = Promise.resolve();
   let clientQueue = Promise.resolve();
@@ -18,6 +19,7 @@
     const lastRevision = latestSnapshot?._auraRevision ?? -1;
     if (revision < lastRevision || (revision === lastRevision && latestSnapshot)) return;
     latestSnapshot = clone(snapshot);
+    AuraWallpaperResources.invalidate(latestSnapshot);
     globalThis.AuraThemePreview?.remember(latestSnapshot);
     for (const listener of [...listeners]) { try { listener(clone(latestSnapshot)); } catch (error) { console.error('AuraStorage subscriber failed', error); } }
   }
@@ -37,14 +39,20 @@
     catch (error) { throw makeError('STORAGE_ERROR', error.message); }
     publish(snapshot); return clone(snapshot);
   }
-  function request(action, payload = {}) {
+  function request(action, payload = {}, acknowledge) {
     return new Promise((resolve, reject) => {
       try {
         chrome.runtime.sendMessage({ type: 'aura-settings', action, ...payload }, (response) => {
           const lastError = chrome.runtime.lastError;
           if (lastError) return reject(makeError('STORAGE_ERROR', lastError.message));
           if (!response || response.ok !== true) return reject(makeError(response?.error?.code, response?.error?.message));
-          publish(response.snapshot); resolve(clone(latestSnapshot || response.snapshot));
+          const snapshot = response.snapshot;
+          acknowledge?.(snapshot);
+          publish(snapshot);
+          // Chrome gives this request its own copy. publish() isolates the cache
+          // and each subscriber. Only an out-of-order reply needs a newer copy.
+          resolve(latestSnapshot && latestSnapshot._auraRevision > (snapshot?._auraRevision ?? -1)
+            ? clone(latestSnapshot) : snapshot);
         });
       } catch (error) { reject(makeError('STORAGE_ERROR', error.message)); }
     });
@@ -73,12 +81,6 @@
   function validateLink(link) {
     if (!isRecord(link) || typeof link.id !== 'string' || !link.id || Object.keys(link).some((key) => forbiddenKeys.includes(key))) throw makeError('INVALID_ARGUMENT', 'Invalid link');
   }
-  function deepEqual(a, b) {
-    if (Object.is(a, b)) return true;
-    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-    const ak = Object.keys(a).sort(); const bk = Object.keys(b).sort();
-    return ak.length === bk.length && ak.every((key, i) => key === bk[i] && deepEqual(a[key], b[key]));
-  }
   function applyLinkOperation(state, operation) {
     if (!isRecord(operation)) throw makeError('INVALID_ARGUMENT', 'Invalid link operation');
     const links = Array.isArray(state.links) ? clone(state.links) : clone(DEFAULT_STATE.links);
@@ -89,7 +91,7 @@
       if (typeof operation.id !== 'string' || !operation.id) throw makeError('INVALID_ARGUMENT', 'Invalid link ID');
       if (index < 0) throw makeError('LINK_MISSING', 'Link does not exist');
       validateLink(operation.expected);
-      if (operation.expected.id !== operation.id || !deepEqual(links[index], operation.expected)) throw makeError('LINK_CONFLICT', 'Link changed since it was read');
+      if (operation.expected.id !== operation.id || !auraEqual(links[index], operation.expected)) throw makeError('LINK_CONFLICT', 'Link changed since it was read');
       if (operation.type === 'delete') links.splice(index, 1);
       else { validateLink(operation.link); if (operation.link.id !== operation.id) throw makeError('INVALID_ARGUMENT', 'Link ID cannot change'); links[index] = clone(operation.link); }
     } else if (operation.type === 'pin') {
@@ -116,24 +118,55 @@
       return commitLocal(next);
     });
   }
-  function perform(action, payload) { return extension ? request(action, payload) : localMutate(action, payload); }
-  function serializedClient(action, payload) { const task = clientQueue.then(() => perform(action, payload)); clientQueue = task.catch(() => {}); return task; }
+  function serializedClient(action, payload, acknowledge) {
+    const task = clientQueue.then(() => extension ? request(action, payload, acknowledge) : localMutate(action, payload));
+    clientQueue = task.catch(() => {});
+    return task;
+  }
 
   if (extension) {
     chrome.runtime.onMessage.addListener((message) => { if (message?.type === 'aura-settings' && message.event === 'committed') publish(message.snapshot); return false; });
-  } else if (typeof window !== 'undefined') {
-    window.addEventListener('storage', (event) => { if (event.key === STORAGE_KEY && event.newValue) { try { publish(JSON.parse(event.newValue)); } catch { /* Ignore malformed external data. */ } } });
+  } else if (globalThis.window?.addEventListener) {
+    window.addEventListener('storage', (event) => {
+      // In web previews the defaults script can still be loading in the body.
+      if (typeof STORAGE_KEY === 'undefined' || event.key !== STORAGE_KEY || !event.newValue) return;
+      try { publish(JSON.parse(event.newValue)); } catch { /* Ignore malformed external data. */ }
+    });
   }
 
+  // The extension starts its normal worker request in the head. A later
+  // broadcast can win while the rest of the document is still being parsed.
+  const early = Boolean(extension && globalThis.document?.currentScript?.hasAttribute('data-startup'));
+  async function startLoad() {
+    const start = globalThis.performance?.now();
+    await request('load');
+    try { globalThis.performance?.measure?.('aura:settings-read', { start }); } catch {}
+    AuraWallpaperResources.preload(latestSnapshot);
+    return true;
+  }
+  if (early) initialLoad = startLoad().catch(() => false);
+
   const AuraStorage = {
+    early,
+    takeStartupWallpaper: AuraWallpaperResources.take,
+    readWallpaper: AuraWallpaperResources.read,
     async load() {
-      const snapshot = extension ? await request('load') : readLocal();
+      if (initialLoad) {
+        const task = initialLoad;
+        initialLoad = null;
+        // If prefetch failed, retry once at the normal startup point. Let the
+        // usual error UI handle persistent failures without writing defaults.
+        if (!await task) await startLoad();
+        return clone(latestSnapshot);
+      }
+      if (extension) return request('load');
+      const snapshot = readLocal();
       publish(snapshot);
       return clone(latestSnapshot || snapshot);
     },
-    update(patch, expectedImportRevision = latestSnapshot?._auraImportRevision || 0) {
+    update(patch, expectedImportRevision = latestSnapshot?._auraImportRevision || 0, acknowledge) {
       try { validatePatch(patch); } catch (error) { return Promise.reject(error); }
-      return serializedClient('update', { patch: clone(patch), expectedImportRevision });
+      return serializedClient('update', { patch: clone(patch), expectedImportRevision }, acknowledge);
     },
     importSettings(patch, expectedRevision) {
       try { validateImport(patch, expectedRevision); } catch (error) { return Promise.reject(error); }
