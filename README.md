@@ -133,8 +133,6 @@ project 里面的很多元素来自 ChromeOS！它的 UI 真的非常好看！�
 
 ## 后续 update
 
-悠日忘记测试触屏设备的兼容性了！在清水把 project 丢给 GPT 酱之后才发现...不知道 GPT酱有没有做这个的 debug..
+11/19已更新触摸屏适配功能，等待清水那边完成debug之后正式同步
 
-在12/19 check 之后如果发现触屏设备兼容性问题，会进行一次相关的 update...
-
-另外...悠日似乎忘记了做 about 和 license 页面（小声）...这些也会在12/19补齐\~
+另外... about 和 license 页面...由于 illustration 还没有绘制完成，将会在日后进行update...
