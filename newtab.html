@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>新标签页</title>
+  <script src="scripts/shared/color-space.js"></script>
+  <script src="scripts/shared/tone-scale.js"></script>
+  <script src="scripts/appearance/color-scheme.js"></script>
   <script src="scripts/monet.js"></script>
   <script src="scripts/theme-startup.js"></script>
   <!-- Start the single authoritative load while the document and UI scripts parse. -->
@@ -26,8 +29,46 @@
   </template>
   <link rel="stylesheet" href="styles/md3e-tokens.css" />
   <link rel="stylesheet" href="styles/main.css" />
+  <link rel="stylesheet" href="styles/accent-picker.css" />
 </head>
 <body>
+  <!-- Tint only the painted pixels of a custom SVG, without inserting its markup. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <filter id="aura-svg-primary" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: var(--md-sys-color-on-primary-container)" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-secondary" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: var(--md-sys-color-on-secondary-container)" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-tertiary" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: var(--md-sys-color-on-tertiary-container)" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-blue" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: #041e49" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-green" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: #072711" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-coral" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: #410002" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-amber" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: #261900" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+      <filter id="aura-svg-violet" color-interpolation-filters="sRGB">
+        <feFlood style="flood-color: #21005d" />
+        <feComposite in2="SourceAlpha" operator="in" />
+      </filter>
+    </defs>
+  </svg>
   <!-- Background Wallpaper Layer -->
   <div class="wallpaper-layer" id="wallpaperLayer" aria-hidden="true" hidden>
     <img class="wallpaper-layer__img" id="wallpaperImgA" alt="" />
@@ -83,6 +124,10 @@
           type="text"
           class="search-pill__input"
           id="searchInput"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls="searchSuggestions"
+          aria-expanded="false"
           placeholder="Search on Google..."
           autofocus
         />
@@ -108,7 +153,7 @@
       </form>
 
       <!-- Search Suggestions Dropdown -->
-      <div class="search-suggestions" id="searchSuggestions" role="listbox" hidden></div>
+      <div class="search-suggestions" id="searchSuggestions" role="listbox" aria-labelledby="searchInput" hidden></div>
     </section>
   </main>
 
@@ -123,7 +168,7 @@
     inert
     aria-hidden="true"
   >
-    <header class="launcher-header">
+    <header class="launcher-header" id="launcherHeader">
       <div class="launcher-filter">
         <md-icon class="launcher-filter__icon">search</md-icon>
         <input
@@ -177,6 +222,7 @@
   </aside>
 
   <!-- ChromeOS Pill Dock (Shelf) -->
+  <div id="taskbarTouchZone" aria-hidden="true"></div>
   <nav class="chromeos-dock-wrap" aria-label="Dock">
     <div class="chromeos-dock" id="chromeosDock">
       <button
@@ -377,7 +423,7 @@
 
     <div class="settings-layout">
       <nav class="settings-nav" id="settingsNav" aria-label="Settings Categories">
-        <button type="button" class="settings-nav__item is-active" data-settings-nav="appearance">
+        <button type="button" class="settings-nav__item" data-settings-nav="appearance">
           <md-ripple></md-ripple>
           <md-icon class="settings-nav__icon">palette</md-icon>
           <span class="settings-nav__label" data-i18n="navAppearance">外观与主题</span>
@@ -411,6 +457,18 @@
           <md-ripple></md-ripple>
           <md-icon class="settings-nav__icon">arrow_selector_tool</md-icon>
           <span class="settings-nav__label" data-i18n="navCursor">鼠标指针</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="gestures">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">gesture</md-icon>
+          <span class="settings-nav__label" data-i18n="navGestures">手势与快捷键</span>
+          <md-icon class="settings-nav__chevron">chevron_right</md-icon>
+        </button>
+        <button type="button" class="settings-nav__item" data-settings-nav="accessibility">
+          <md-ripple></md-ripple>
+          <md-icon class="settings-nav__icon">accessibility_new</md-icon>
+          <span class="settings-nav__label" data-i18n="navAccessibility">无障碍</span>
           <md-icon class="settings-nav__chevron">chevron_right</md-icon>
         </button>
         <button type="button" class="settings-nav__item" data-settings-nav="experimental">
@@ -458,17 +516,25 @@
                 <button type="button" class="seed-swatch" data-seed="violet-iris" style="--swatch: #5b46c4" title="Iris Violet"></button>
                 <button type="button" class="seed-swatch" data-seed="terracotta" style="--swatch: #b3261e" title="Terracotta"></button>
                 <button type="button" class="seed-swatch" data-seed="ochre-amber" style="--swatch: #e37400" title="Amber"></button>
-                <input type="color" class="color-well" id="customAccentPicker" value="#1a73e8" />
-                <span class="color-hex-label" id="customAccentHex">#1A73E8</span>
               </div>
+            </div>
+
+            <div class="settings-row accent-entry">
+              <span class="settings-row__label" id="accentEntryLabel" data-i18n="settingsCustomAccent">自定义强调色</span>
+              <button type="button" id="customAccentPicker" class="accent-trigger" aria-haspopup="dialog" aria-controls="accentDialog" aria-labelledby="accentEntryLabel customAccentHex">
+                <md-ripple></md-ripple>
+                <span class="accent-dot" aria-hidden="true"></span>
+                <span id="customAccentHex">#1A73E8</span>
+                <md-icon aria-hidden="true">edit</md-icon>
+              </button>
             </div>
 
             <div class="settings-row">
               <div>
-                <div class="settings-row__label" data-i18n="settingsMonet">壁纸莫奈取色</div>
+                <div class="settings-row__label" data-i18n="settingsMonet" id="monetSwitchLabel">壁纸莫奈取色</div>
                 <div class="settings-row__desc" data-i18n="settingsMonetDesc">每张壁纸默认使用第一色。选择其他颜色会为这张图记住偏好，选回第一色即可清除。纯色背景不取色。</div>
               </div>
-              <md-switch id="monetSwitch"></md-switch>
+              <md-switch id="monetSwitch" aria-labelledby="monetSwitchLabel"></md-switch>
             </div>
 
             <div class="monet-palette-row" id="monetPaletteRow" hidden></div>
@@ -497,13 +563,13 @@
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="settingsDrag3dTilt">窗口拖动 3D 翻转</span>
-              <md-switch id="drag3dTiltSwitch" checked></md-switch>
+              <span class="settings-row__label" data-i18n="settingsDrag3dTilt" id="drag3dTiltSwitchLabel">窗口拖动 3D 翻转</span>
+              <md-switch id="drag3dTiltSwitch" checked aria-labelledby="drag3dTiltSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="settingsDragParallax">窗口拖动视差效果</span>
-              <md-switch id="dragParallaxSwitch" checked></md-switch>
+              <span class="settings-row__label" data-i18n="settingsDragParallax" id="dragParallaxSwitchLabel">窗口拖动视差效果</span>
+              <md-switch id="dragParallaxSwitch" checked aria-labelledby="dragParallaxSwitchLabel"></md-switch>
             </div>
 
             <label class="slider-row">
@@ -513,10 +579,18 @@
 
             <div class="settings-row">
               <div>
-                <div class="settings-row__label" data-i18n="settingsMusicSpectrum">背景音乐频谱</div>
+                <div class="settings-row__label" data-i18n="showNotesInLauncher" id="showNotesInLauncherSwitchLabel">在启动器中显示便笺</div>
+                <div class="settings-row__desc" data-i18n="showNotesInLauncherDesc" id="showNotesInLauncherDesc">关闭后仅隐藏入口，不影响已打开的便笺和已保存的内容。</div>
+              </div>
+              <md-switch id="showNotesInLauncherSwitch" checked aria-labelledby="showNotesInLauncherSwitchLabel" aria-describedby="showNotesInLauncherDesc"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <div>
+                <div class="settings-row__label" data-i18n="settingsMusicSpectrum" id="musicSpectrumSwitchLabel">背景音乐频谱</div>
                 <div class="settings-row__desc" data-i18n="settingsMusicSpectrumDesc">采集正在播放的浏览器媒体音频并渲染动态频谱</div>
               </div>
-              <md-switch id="musicSpectrumSwitch"></md-switch>
+              <md-switch id="musicSpectrumSwitch" aria-labelledby="musicSpectrumSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row" id="spectrumActionRow" hidden>
@@ -618,10 +692,10 @@
 
             <div class="settings-row">
               <div>
-                <div class="settings-row__label" data-i18n="settingsSearchSuggestions">搜索建议</div>
+                <div class="settings-row__label" data-i18n="settingsSearchSuggestions" id="searchSuggestionsSwitchLabel">搜索建议</div>
                 <div class="settings-row__desc" data-i18n="settingsSearchSuggestionsDesc">使用 Google / Bing 自动补全；依赖非正式接口，可能不稳定。</div>
               </div>
-              <md-switch id="searchSuggestionsSwitch" checked></md-switch>
+              <md-switch id="searchSuggestionsSwitch" checked aria-labelledby="searchSuggestionsSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
@@ -637,6 +711,22 @@
               <div class="mode-pills" id="dockPositionPills">
                 <button type="button" class="mode-pill is-active" data-dock-position="center" data-i18n="dockPositionCenter">居中</button>
                 <button type="button" class="mode-pill" data-dock-position="left" data-i18n="dockPositionLeft">居左</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsDockMode">Dock 样式</span>
+              <div class="mode-pills" id="dockModePills">
+                <button type="button" class="mode-pill is-active" data-dock-mode="pill" data-i18n="dockModePill">药丸悬浮</button>
+                <button type="button" class="mode-pill" data-dock-mode="taskbar" data-i18n="dockModeTaskbar">桌面任务栏</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" data-i18n="settingsLauncherMode">启动器样式</span>
+              <div class="mode-pills" id="launcherModePills">
+                <button type="button" class="mode-pill is-active" data-launcher-mode="window" data-i18n="launcherModeWindow">窗口模式</button>
+                <button type="button" class="mode-pill" data-launcher-mode="fullscreen" data-i18n="launcherModeFullscreen">全屏模式</button>
               </div>
             </div>
           </div>
@@ -661,18 +751,18 @@
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="mediaCtrlPrev">显示上一首按钮</span>
-              <md-switch id="mediaShelfPrevSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="mediaCtrlPrev" id="mediaShelfPrevSwitchLabel">显示上一首按钮</span>
+              <md-switch id="mediaShelfPrevSwitch" aria-labelledby="mediaShelfPrevSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="mediaCtrlPlay">显示暂停/播放按钮</span>
-              <md-switch id="mediaShelfPlaySwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="mediaCtrlPlay" id="mediaShelfPlaySwitchLabel">显示暂停/播放按钮</span>
+              <md-switch id="mediaShelfPlaySwitch" aria-labelledby="mediaShelfPlaySwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="mediaCtrlNext">显示下一首按钮</span>
-              <md-switch id="mediaShelfNextSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="mediaCtrlNext" id="mediaShelfNextSwitchLabel">显示下一首按钮</span>
+              <md-switch id="mediaShelfNextSwitch" aria-labelledby="mediaShelfNextSwitchLabel"></md-switch>
             </div>
 
             <label class="slider-row">
@@ -681,8 +771,8 @@
             </label>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="settingsShelfPushDock">右侧栏挤压 Dock 栏防重叠</span>
-              <md-switch id="shelfPushDockSwitch" checked></md-switch>
+              <span class="settings-row__label" data-i18n="settingsShelfPushDock" id="shelfPushDockSwitchLabel">右侧栏挤压 Dock 栏防重叠</span>
+              <md-switch id="shelfPushDockSwitch" checked aria-labelledby="shelfPushDockSwitchLabel"></md-switch>
             </div>
           </div>
         </div>
@@ -701,8 +791,8 @@
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="settingsShowSeconds">显示秒数</span>
-              <md-switch id="showSecondsSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="settingsShowSeconds" id="showSecondsSwitchLabel">显示秒数</span>
+              <md-switch id="showSecondsSwitch" aria-labelledby="showSecondsSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
@@ -733,8 +823,8 @@
             </div>
 
             <div class="settings-row" id="japaneseEraRow" hidden>
-              <span class="settings-row__label" data-i18n="calendarJapaneseEra">和暦表示</span>
-              <md-switch id="japaneseEraSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="calendarJapaneseEra" id="japaneseEraSwitchLabel">和暦表示</span>
+              <md-switch id="japaneseEraSwitch" aria-labelledby="japaneseEraSwitchLabel"></md-switch>
             </div>
           </div>
 
@@ -743,23 +833,23 @@
 
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="calShowCnFestivals">中国大陆节日</span>
-              <md-switch id="calCnFestivalsSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="calShowCnFestivals" id="calCnFestivalsSwitchLabel">中国大陆节日</span>
+              <md-switch id="calCnFestivalsSwitch" aria-labelledby="calCnFestivalsSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="calShowCnHolidays">中国大陆放假与调休</span>
-              <md-switch id="calCnHolidaysSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="calShowCnHolidays" id="calCnHolidaysSwitchLabel">中国大陆放假与调休</span>
+              <md-switch id="calCnHolidaysSwitch" aria-labelledby="calCnHolidaysSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="calShowSolarTerms">二十四节气</span>
-              <md-switch id="calSolarTermsSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="calShowSolarTerms" id="calSolarTermsSwitchLabel">二十四节气</span>
+              <md-switch id="calSolarTermsSwitch" aria-labelledby="calSolarTermsSwitchLabel"></md-switch>
             </div>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="calShowJpHolidays">日本节日</span>
-              <md-switch id="calJpHolidaysSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="calShowJpHolidays" id="calJpHolidaysSwitchLabel">日本节日</span>
+              <md-switch id="calJpHolidaysSwitch" aria-labelledby="calJpHolidaysSwitchLabel"></md-switch>
             </div>
           </div>
         </div>
@@ -784,8 +874,61 @@
             </label>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="settingsCursorPhysics">曲线移动旋转物理效果</span>
-              <md-switch id="cursorPhysicsSwitch" checked></md-switch>
+              <span class="settings-row__label" data-i18n="settingsCursorPhysics" id="cursorPhysicsSwitchLabel">曲线移动旋转物理效果</span>
+              <md-switch id="cursorPhysicsSwitch" checked aria-labelledby="cursorPhysicsSwitchLabel"></md-switch>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 6b: Gestures & Shortcuts -->
+        <div class="settings-page" data-settings-page="gestures" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="navGestures">手势与快捷键</h3>
+
+            <div class="settings-row">
+              <div>
+                <div class="settings-row__label" id="gestureTrackpadLauncherTitle" data-i18n="gestureTrackpadLauncherTitle">Dock 启动器手势</div>
+                <div class="settings-row__desc" id="gestureTrackpadLauncherDesc" data-i18n="gestureTrackpadLauncherDesc">在 Dock 上用触控板双指或触屏单指上滑展开、下滑收起。也可从启动器顶部下滑收起。触控板方向随系统设置而定。</div>
+              </div>
+              <md-switch id="gestureTrackpadLauncherSwitch" aria-labelledby="gestureTrackpadLauncherTitle" aria-describedby="gestureTrackpadLauncherDesc" checked></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <div>
+                <div class="settings-row__label" id="shortcutSlashSearchTitle" data-i18n="shortcutSlashSearchTitle">敲击 / 键快捷搜索</div>
+                <div class="settings-row__desc" id="shortcutSlashSearchDesc" data-i18n="shortcutSlashSearchDesc">在非输入状态下按下键盘 / 键，快速聚焦搜索栏</div>
+              </div>
+              <md-switch id="shortcutSlashSearchSwitch" aria-labelledby="shortcutSlashSearchTitle" aria-describedby="shortcutSlashSearchDesc" checked></md-switch>
+            </div>
+          </div>
+        </div>
+
+        <!-- Page 6c: Accessibility -->
+        <div class="settings-page" data-settings-page="accessibility" hidden>
+          <div class="settings-card">
+            <h3 class="settings-card__title" data-i18n="navAccessibility">无障碍</h3>
+
+            <div class="settings-row">
+              <span class="settings-row__label" id="a11yReduceMotionLabel" data-i18n="a11yReduceMotion">减弱动画效果</span>
+              <md-switch id="a11yReduceMotionSwitch" aria-labelledby="a11yReduceMotionLabel"></md-switch>
+            </div>
+
+            <div class="settings-row settings-row--slider">
+              <span class="settings-row__label" id="a11yReduceMotionLevelLabel" data-i18n="a11yReduceMotionLevel">减弱程度</span>
+              <div class="md3e-slider-wrap">
+                <input type="range" class="md3e-slider" id="a11yReduceMotionLevelRange" aria-labelledby="a11yReduceMotionLevelLabel" min="0" max="100" step="5" value="50" />
+                <output for="a11yReduceMotionLevelRange" id="motionValue">50%</output>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" id="a11yHighContrastLabel" data-i18n="a11yHighContrast">高对比度文本</span>
+              <md-switch id="a11yHighContrastSwitch" aria-labelledby="a11yHighContrastLabel"></md-switch>
+            </div>
+
+            <div class="settings-row">
+              <span class="settings-row__label" id="a11yBoldTextLabel" data-i18n="a11yBoldText">粗体文本</span>
+              <md-switch id="a11yBoldTextSwitch" aria-labelledby="a11yBoldTextLabel"></md-switch>
             </div>
           </div>
         </div>
@@ -796,8 +939,8 @@
             <h3 class="settings-card__title" data-i18n="settingsSectionExperimental">实验性功能</h3>
 
             <div class="settings-row">
-              <span class="settings-row__label" data-i18n="expDebugOnboarding">每次开启新标签页显示权限确认页（调试）</span>
-              <md-switch id="expDebugOnboardingSwitch"></md-switch>
+              <span class="settings-row__label" data-i18n="expDebugOnboarding" id="expDebugOnboardingSwitchLabel">每次开启新标签页显示权限确认页（调试）</span>
+              <md-switch id="expDebugOnboardingSwitch" aria-labelledby="expDebugOnboardingSwitchLabel"></md-switch>
             </div>
           </div>
         </div>
@@ -897,6 +1040,45 @@
     <div class="resize-handle resize-handle--se" data-resize="se"></div>
   </section>
 
+  <!-- Embedded Sticky Notes Window (reusing ChromeOS window controls + pin to wallpaper) -->
+  <section
+    class="chromeos-window notes-window"
+    id="notesWindow"
+    role="dialog"
+    tabindex="-1"
+    aria-labelledby="notesWindowTitle"
+    hidden
+  >
+    <header class="chromeos-window__titlebar" id="notesTitleBar">
+      <div class="chromeos-window__title-group">
+        <md-icon class="chromeos-window__icon">sticky_note_2</md-icon>
+        <h2 class="chromeos-window__title" id="notesWindowTitle" data-i18n="notesWindowTitle">便笺</h2>
+      </div>
+      <div class="notes-window__actions">
+        <button type="button" class="notes-window__pin-btn" id="notesPinBtn" data-i18n-title="notesPinTitle" title="钉在壁纸上" aria-pressed="false">
+          <md-ripple></md-ripple>
+          <md-icon id="notesPinIcon">push_pin</md-icon>
+        </button>
+        <button type="button" class="chromeos-window__close" id="notesCloseBtn" aria-label="Close">
+          <md-ripple></md-ripple>
+          <md-icon>close</md-icon>
+        </button>
+      </div>
+    </header>
+    <div id="notesStatus" role="status" hidden></div>
+    <div class="chromeos-window__body notes-window__body" id="notesWindowBody">
+      <textarea class="notes-textarea" id="notesTextarea" aria-labelledby="notesWindowTitle" data-i18n-placeholder="notesPlaceholder" placeholder="在这里记下想法、待办或临时信息…"></textarea>
+    </div>
+    <div class="resize-handle resize-handle--n" data-resize="n"></div>
+    <div class="resize-handle resize-handle--s" data-resize="s"></div>
+    <div class="resize-handle resize-handle--e" data-resize="e"></div>
+    <div class="resize-handle resize-handle--w" data-resize="w"></div>
+    <div class="resize-handle resize-handle--nw" data-resize="nw"></div>
+    <div class="resize-handle resize-handle--ne" data-resize="ne"></div>
+    <div class="resize-handle resize-handle--sw" data-resize="sw"></div>
+    <div class="resize-handle resize-handle--se" data-resize="se"></div>
+  </section>
+
   <!-- Experimental Google Keep Floating Window (reusing ChromeOS window controls) -->
   <section
     class="chromeos-window keep-window"
@@ -945,18 +1127,18 @@
 
   <!-- Context Menu for Dock / Launcher Items -->
   <div class="md3e-menu" id="itemContextMenu" role="menu" hidden>
-    <button type="button" class="md3e-menu__item" data-action="pin">
+    <button type="button" class="md3e-menu__item" role="menuitem" data-action="pin">
       <md-ripple></md-ripple>
       <md-icon id="ctxPinIcon">push_pin</md-icon>
       <span id="ctxPinLabel" data-i18n="pinToDock">固定到 Dock 栏</span>
     </button>
-    <button type="button" class="md3e-menu__item" data-action="edit">
+    <button type="button" class="md3e-menu__item" role="menuitem" data-action="edit">
       <md-ripple></md-ripple>
       <md-icon>edit</md-icon>
       <span data-i18n="editLink">编辑名称与图标</span>
     </button>
     <div class="md3e-menu__sep"></div>
-    <button type="button" class="md3e-menu__item md3e-menu__item--danger" data-action="delete">
+    <button type="button" class="md3e-menu__item md3e-menu__item--danger" role="menuitem" data-action="delete">
       <md-ripple></md-ripple>
       <md-icon>delete</md-icon>
       <span data-i18n="deleteLink">删除链接</span>
@@ -1007,10 +1189,10 @@
 
         <div class="md3e-switch-row">
           <div>
-            <div class="md3e-switch-row__title" data-i18n="pinSwitchTitle">固定到 Dock 栏</div>
+            <div class="md3e-switch-row__title" data-i18n="pinSwitchTitle" id="linkPinnedSwitchLabel">固定到 Dock 栏</div>
             <div class="md3e-switch-row__desc" data-i18n="pinSwitchDesc">显示在底部 ChromeOS 药丸 Dock 中</div>
           </div>
-          <md-switch id="linkPinnedSwitch" checked></md-switch>
+          <md-switch id="linkPinnedSwitch" checked aria-labelledby="linkPinnedSwitchLabel"></md-switch>
         </div>
 
         <div class="icon-config">
@@ -1022,14 +1204,21 @@
           </div>
 
           <div class="color-picker-row" id="iconColorPicker">
-            <button type="button" class="color-dot is-active" data-color="primary" style="--c: var(--md-sys-color-primary-container); --fg: var(--md-sys-color-on-primary-container)"></button>
-            <button type="button" class="color-dot" data-color="secondary" style="--c: var(--md-sys-color-secondary-container); --fg: var(--md-sys-color-on-secondary-container)"></button>
-            <button type="button" class="color-dot" data-color="tertiary" style="--c: var(--md-sys-color-tertiary-container); --fg: var(--md-sys-color-on-tertiary-container)"></button>
-            <button type="button" class="color-dot" data-color="blue" style="--c: #d3e3fd; --fg: #041e49"></button>
-            <button type="button" class="color-dot" data-color="green" style="--c: #c4eed0; --fg: #072711"></button>
-            <button type="button" class="color-dot" data-color="coral" style="--c: #ffdad6; --fg: #410002"></button>
-            <button type="button" class="color-dot" data-color="amber" style="--c: #ffdea6; --fg: #261900"></button>
-            <button type="button" class="color-dot" data-color="violet" style="--c: #eaddff; --fg: #21005d"></button>
+            <div class="icon-color-swatches">
+              <button type="button" class="color-dot is-active" data-color="primary" data-i18n-title="iconColorPrimary" title="主色" style="--c: var(--md-sys-color-primary-container); --fg: var(--md-sys-color-on-primary-container)"></button>
+              <button type="button" class="color-dot" data-color="secondary" data-i18n-title="iconColorSecondary" title="副色" style="--c: var(--md-sys-color-secondary-container); --fg: var(--md-sys-color-on-secondary-container)"></button>
+              <button type="button" class="color-dot" data-color="tertiary" data-i18n-title="iconColorTertiary" title="第三色" style="--c: var(--md-sys-color-tertiary-container); --fg: var(--md-sys-color-on-tertiary-container)"></button>
+              <button type="button" class="color-dot" data-color="blue" data-i18n-title="iconColorBlue" title="蓝色" style="--c: #d3e3fd; --fg: #041e49"></button>
+              <button type="button" class="color-dot" data-color="green" data-i18n-title="iconColorGreen" title="绿色" style="--c: #c4eed0; --fg: #072711"></button>
+              <button type="button" class="color-dot" data-color="coral" data-i18n-title="iconColorCoral" title="珊瑚色" style="--c: #ffdad6; --fg: #410002"></button>
+              <button type="button" class="color-dot" data-color="amber" data-i18n-title="iconColorAmber" title="琥珀色" style="--c: #ffdea6; --fg: #261900"></button>
+              <button type="button" class="color-dot" data-color="violet" data-i18n-title="iconColorViolet" title="紫罗兰色" style="--c: #eaddff; --fg: #21005d"></button>
+            </div>
+            <button type="button" class="md3e-text-btn svg-original-btn" id="svgOriginal" hidden>
+              <md-ripple></md-ripple>
+              <md-icon aria-hidden="true">restart_alt</md-icon>
+              <span data-i18n="svgOriginal">恢复 SVG 原色</span>
+            </button>
           </div>
 
           <div class="icon-panel" id="panelMaterial">
@@ -1090,6 +1279,80 @@
     </div>
   </div>
 
+  <div class="dialog-scrim" id="accentScrim" hidden>
+    <form class="md3e-dialog accent-dialog" id="accentDialog" role="dialog" aria-modal="true" aria-labelledby="accentTitle" autocomplete="off" novalidate>
+      <header class="accent-header">
+        <md-icon aria-hidden="true">palette</md-icon>
+        <h2 id="accentTitle" data-i18n="settingsCustomAccent">自定义强调色</h2>
+        <button type="button" id="accentReset" class="md3e-text-btn"><md-ripple></md-ripple><md-icon aria-hidden="true">restart_alt</md-icon><span data-i18n="accentReset">重置</span></button>
+      </header>
+      <div class="accent-workspace">
+        <div class="accent-disc">
+          <div id="accentWheel" tabindex="0" role="group" aria-labelledby="accentWheelHelp">
+            <span id="accentMarker" aria-hidden="true"></span>
+          </div>
+          <label class="accent-brightness"><span data-i18n="accentValue">亮度</span><input type="range" id="accentValue" min="0" max="100" step="0.1" /><output id="accentValueText" for="accentValue"></output></label>
+        </div>
+        <div class="accent-controls">
+          <div class="accent-comparison">
+            <div id="accentBefore"><span data-i18n="accentBefore">原色</span><strong></strong></div>
+            <div id="accentAfter"><span data-i18n="accentAfter">新色</span><strong></strong></div>
+          </div>
+          <div class="accent-columns">
+            <fieldset><legend>sRGB</legend>
+              <label><span>R</span><input id="accentR" type="number" min="0" max="255" step="1" inputmode="numeric" /><span></span></label>
+              <label><span>G</span><input id="accentG" type="number" min="0" max="255" step="1" inputmode="numeric" /><span></span></label>
+              <label><span>B</span><input id="accentB" type="number" min="0" max="255" step="1" inputmode="numeric" /><span></span></label>
+            </fieldset>
+            <fieldset><legend>HSL</legend>
+              <label><span>H</span><input id="accentH" type="number" min="0" max="360" step="1" inputmode="numeric" /><span>°</span></label>
+              <label><span>S</span><input id="accentS" type="number" min="0" max="100" step="1" inputmode="numeric" /><span>%</span></label>
+              <label><span>L</span><input id="accentL" type="number" min="0" max="100" step="1" inputmode="numeric" /><span>%</span></label>
+            </fieldset>
+            <fieldset><legend>HEX</legend>
+              <input type="text" id="accentHex" aria-label="HEX" placeholder="#1A73E8" spellcheck="false" />
+              <div class="accent-hex-sample" aria-hidden="true"></div>
+            </fieldset>
+          </div>
+          <p id="accentWheelHelp" data-i18n="accentWheelHelp">拖动色盘选色，方向键调整色相与饱和度。</p>
+          <p id="accentInvalid" role="alert" data-i18n="accentInvalid" hidden>请检查数值范围或输入 3 位或 6 位 HEX 色值。</p>
+        </div>
+      </div>
+      <section class="accent-schemes" aria-labelledby="accentSchemeTitle">
+        <h3 id="accentSchemeTitle" data-i18n="accentSchemeTitle">Material 3 配色预览</h3>
+        <div class="accent-scheme" id="accentLight">
+          <span data-i18n="modeLight">浅色</span>
+          <div class="accent-role" data-role="primary"><span data-i18n="iconColorPrimary">主色</span><code></code></div>
+          <div class="accent-role" data-role="primary-container"><span data-i18n="accentPrimaryContainer">主色容器</span><code></code></div>
+          <div class="accent-role" data-role="secondary-container"><span data-i18n="accentSecondaryContainer">副色容器</span><code></code></div>
+          <div class="accent-role" data-role="tertiary-container"><span data-i18n="accentTertiaryContainer">第三色容器</span><code></code></div>
+          <div class="accent-contrast">
+            <span><span data-i18n="accentSurfaceContrast">主色与预览背景</span> <b id="accentLightSurfaceRatio"></b></span>
+            <span><span data-i18n="accentTextContrast">主色上的文字</span> <b id="accentLightTextRatio"></b></span>
+            <span class="accent-edge-note" id="accentLightEdgeNote" data-i18n="accentEdgeNote" hidden>主色在部分背景上不够醒目，已加描边。</span>
+          </div>
+        </div>
+        <div class="accent-scheme" id="accentDark">
+          <span data-i18n="modeDark">深色</span>
+          <div class="accent-role" data-role="primary"><span data-i18n="iconColorPrimary">主色</span><code></code></div>
+          <div class="accent-role" data-role="primary-container"><span data-i18n="accentPrimaryContainer">主色容器</span><code></code></div>
+          <div class="accent-role" data-role="secondary-container"><span data-i18n="accentSecondaryContainer">副色容器</span><code></code></div>
+          <div class="accent-role" data-role="tertiary-container"><span data-i18n="accentTertiaryContainer">第三色容器</span><code></code></div>
+          <div class="accent-contrast">
+            <span><span data-i18n="accentSurfaceContrast">主色与预览背景</span> <b id="accentDarkSurfaceRatio"></b></span>
+            <span><span data-i18n="accentTextContrast">主色上的文字</span> <b id="accentDarkTextRatio"></b></span>
+            <span class="accent-edge-note" id="accentDarkEdgeNote" data-i18n="accentEdgeNote" hidden>主色在部分背景上不够醒目，已加描边。</span>
+          </div>
+        </div>
+      </section>
+      <footer class="md3e-dialog__actions">
+        <p id="accentMonetNote" data-i18n="accentMonetNote" hidden>当前使用壁纸莫奈配色。仅在更改颜色并应用后切换为手动配色。</p>
+        <button type="button" id="accentCancel" class="md3e-text-btn"><md-ripple></md-ripple><span data-i18n="cancel">取消</span></button>
+        <button type="submit" id="accentApply" class="md3e-filled-btn"><md-ripple></md-ripple><span data-i18n="accentApply">应用</span></button>
+      </footer>
+    </form>
+  </div>
+
   <!-- Settings Transfer Confirmation Modal Dialog (MD3E) -->
   <div class="dialog-scrim" id="transferScrim" hidden>
     <div
@@ -1138,6 +1401,7 @@
   <script src="scripts/md3e-components.js"></script>
   <script src="scripts/settings-defaults.js"></script>
   <script src="scripts/shared/equal.js"></script>
+  <script src="scripts/shared/settings-schema.js"></script>
   <script src="scripts/settings-controller.js"></script>
   <script src="scripts/settings-transfer.js"></script>
   <script src="scripts/modal.js"></script>
@@ -1147,24 +1411,48 @@
   <script src="scripts/japanese-era.js"></script>
   <script src="scripts/spectrum.js"></script>
   <script src="scripts/search-suggestion-request.js"></script>
-  <!-- First-Launch Fullscreen Permission Confirmation Overlay -->
-  <div class="onboarding-overlay" id="onboardingOverlay" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle" aria-describedby="onboardingSubtitle" style="overflow-y: auto" hidden>
+  <script src="scripts/search-suggestions.js"></script>
+  <!-- First-launch permission overview by Sakuraba_Haruhi (Android 9 style) -->
+  <div class="onboarding-overlay" id="onboardingOverlay" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle onboardingA9Badge" aria-describedby="onboardingSubtitle" hidden>
     <div class="onboarding-card">
-      <div class="onboarding-card__badge">
-        <span aria-hidden="true">✓</span>
+      <div class="onboarding-body" id="onboardingBody" tabindex="0" role="region" aria-labelledby="onboardingA9Badge">
+        <div class="onboarding-a9-header">
+          <img class="onboarding-a9-appicon" src="assets/icon48.png" alt="" width="48" height="48" loading="lazy" />
+          <div>
+            <h1 class="onboarding-card__title" id="onboardingTitle">Aura Tab</h1>
+            <span class="onboarding-a9-subbadge">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+              <span id="onboardingA9Badge">权限说明</span>
+            </span>
+          </div>
+        </div>
+        <p class="onboarding-card__subtitle" id="onboardingSubtitle">开始使用前，请了解以下权限和联网服务的用途：</p>
+        <ul class="onboarding-perm-list" id="onboardingPermList">
+          <li>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
+            <span id="onboardingPermStorage"></span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h10v4h8v10z"/></svg>
+            <span id="onboardingPermTabs"></span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>
+            <span id="onboardingPermScripting"></span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+            <span id="onboardingPermExternal"></span>
+          </li>
+        </ul>
       </div>
-      <h1 class="onboarding-card__title" id="onboardingTitle">欢迎使用 Aura Tab</h1>
-      <p class="onboarding-card__subtitle" id="onboardingSubtitle">在开始之前，请确认本扩展程序为提供新标签页功能所需的权限说明：</p>
-      <ul class="onboarding-perm-list" id="onboardingPermList">
-        <li><span aria-hidden="true">1</span><span id="onboardingPermStorage"></span></li>
-        <li><span aria-hidden="true">2</span><span id="onboardingPermTabs"></span></li>
-        <li><span aria-hidden="true">3</span><span id="onboardingPermScripting"></span></li>
-        <li><span aria-hidden="true">4</span><span id="onboardingPermExternal"></span></li>
-      </ul>
-      <button type="button" class="md3e-filled-btn onboarding-accept-btn" id="onboardingAcceptBtn">
-        <md-ripple></md-ripple>
-        <span id="onboardingAcceptLabel">同意并开始使用</span>
-      </button>
+      <div class="onboarding-a9-actions">
+        <button type="button" class="onboarding-a9-btn" id="onboardingAcceptBtn">
+          <md-ripple></md-ripple>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+          <span id="onboardingAcceptLabel">同意并开始使用</span>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -1175,11 +1463,15 @@
 
   <script src="scripts/cursor.js"></script>
   <script src="scripts/info-shelf.js"></script>
+  <script src="scripts/appearance/monet-palette.js"></script>
   <script src="scripts/appearance/monet-preferences.js"></script>
+  <script src="scripts/appearance/accent-picker.js"></script>
   <script src="scripts/launcher/icons.js"></script>
+  <script src="scripts/launcher/link-editor.js"></script>
   <script src="scripts/launcher/dock.js"></script>
   <script src="scripts/wallpaper/wallpaper-loader.js"></script>
   <script src="scripts/wallpaper/wallpaper-upload.js"></script>
+  <script src="scripts/launcher/notes.js"></script>
   <script src="scripts/app.js"></script>
 </body>
 </html>

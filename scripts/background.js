@@ -1,6 +1,6 @@
 /* Central serialized settings backend for the MV3 extension. */
 if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
-  importScripts('settings-defaults.js', 'shared/equal.js', 'storage/wallpaper-resources.js');
+  importScripts('settings-defaults.js', 'shared/equal.js', 'shared/settings-schema.js', 'storage/wallpaper-resources.js');
 }
 
 (() => {
@@ -67,26 +67,12 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
     }
   }
 
-  function validatePatch(patch) {
-    if (!record(patch)) throw error('INVALID_ARGUMENT', 'Patch must be an object');
-    for (const key of Object.keys(patch)) {
-      if (['__proto__', 'prototype', 'constructor', 'links', '_auraRevision'].includes(key) || !own(DEFAULT_STATE, key)) {
-        throw error('INVALID_PATCH', `Patch field is not allowed: ${key}`);
-      }
-      const expected = DEFAULT_STATE[key];
-      const value = patch[key];
-      if (typeof value !== typeof expected || (typeof value === 'number' && !Number.isFinite(value))) {
-        throw error('INVALID_PATCH', `Invalid value for ${key}`);
-      }
-    }
-  }
-
   function validateImport(patch, expectedRevision) {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw error('INVALID_ARGUMENT', 'Invalid expected revision');
     if (!record(patch)) throw error('INVALID_ARGUMENT', 'Patch must be an object');
     const fields = { ...patch };
     delete fields.links;
-    validatePatch(fields);
+    AuraSettingsSchema.validatePatch(fields);
     if (own(patch, 'links')) {
       if (!Array.isArray(patch.links)) throw error('INVALID_PATCH', 'Links must be an array');
       const ids = new Set();
@@ -104,8 +90,7 @@ if (typeof STORAGE_KEY === 'undefined' && typeof importScripts === 'function') {
     let next;
     let patch = {};
     if (message.action === 'update') {
-      validatePatch(message.patch);
-      patch = filterImportedWallpaper(current, message);
+      patch = AuraSettingsSchema.changedPatch(current, message);
       if (!Object.keys(patch).length) return current;
       next = { ...current, ...patch };
     } else if (message.action === 'importSettings') {

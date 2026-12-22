@@ -70,8 +70,14 @@ globalThis.AuraTransferUI = (() => {
         try {
           if (custom.checked && state._customRef && !state.wallpaperUrl) throw new Error('Storage pending');
           const { file: backup, size } = prepare(options());
-          if (backup.schemaVersion === 2) {
+          if (backup.schemaVersion === 3) {
+            el('Note').textContent = [el('Note').textContent, t('SvgTint')].filter(Boolean).join(' ');
+          } else if (backup.schemaVersion === 2) {
             el('Note').textContent = [el('Note').textContent, t('V2')].filter(Boolean).join(' ');
+          }
+          if (AuraTransfer.hasExtendedSettings(backup)) {
+            const warning = backup.settings.showNotesInLauncher === false ? 'NotesVisibility' : 'Extended';
+            el('Note').textContent = [el('Note').textContent, t(warning)].filter(Boolean).join(' ');
           }
           if (size > AuraTransfer.maxBytes) throw new Error('quota');
           el('Summary').textContent = mode(state.wallpaperType) + ' · ' + (size / 1024).toLocaleString(undefined, {maximumFractionDigits: 1}) + ' KiB';

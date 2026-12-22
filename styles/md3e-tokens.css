@@ -32,8 +32,19 @@
   );
   --md-sys-motion-spring-effects: cubic-bezier(0.2, 0, 0, 1);
 
+  --md-sys-motion-duration-feedback: 160ms;
+  --md-sys-motion-duration-ripple: 460ms;
+  --md-sys-motion-duration-menu: 240ms;
+  --md-sys-motion-duration-exit: 240ms;
   --md-sys-motion-duration-fast: 260ms;
+  --md-sys-motion-duration-enter: 280ms;
+  --md-sys-motion-duration-launch: 440ms;
+  --md-sys-motion-duration-launch-fade: 220ms;
+  --md-sys-motion-duration-popover: 340ms;
+  --md-sys-motion-duration-window: 380ms;
   --md-sys-motion-duration-default: 420ms;
+  --md-sys-motion-duration-tile: 440ms;
+  --md-sys-motion-duration-sheet: 460ms;
   --md-sys-motion-duration-slow: 580ms;
 
   /* Default Seed: Pixel Blue (Light) */

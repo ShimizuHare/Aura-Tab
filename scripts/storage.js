@@ -57,18 +57,10 @@
       } catch (error) { reject(makeError('STORAGE_ERROR', error.message)); }
     });
   }
-  function validatePatch(patch) {
-    if (!isRecord(patch)) throw makeError('INVALID_ARGUMENT', 'Patch must be an object');
-    for (const key of Object.keys(patch)) {
-      if (forbiddenKeys.includes(key) || key === 'links' || key === '_auraRevision' || !own(DEFAULT_STATE, key)) throw makeError('INVALID_PATCH', `Patch field is not allowed: ${key}`);
-      const type = typeof DEFAULT_STATE[key];
-      if (typeof patch[key] !== type || (type === 'number' && !Number.isFinite(patch[key]))) throw makeError('INVALID_PATCH', `Invalid value for ${key}`);
-    }
-  }
   function validateImport(patch, expectedRevision) {
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw makeError('INVALID_ARGUMENT', 'Invalid expected revision');
     if (!isRecord(patch)) throw makeError('INVALID_ARGUMENT', 'Patch must be an object');
-    const fields = { ...patch }; delete fields.links; validatePatch(fields);
+    const fields = { ...patch }; delete fields.links; AuraSettingsSchema.validatePatch(fields);
     if (own(patch, 'links')) {
       if (!Array.isArray(patch.links)) throw makeError('INVALID_PATCH', 'Links must be an array');
       const ids = new Set();
@@ -104,8 +96,7 @@
     return withLocalLock(() => {
       const current = readLocal(); let next = current;
       if (action === 'update') {
-        validatePatch(payload.patch);
-        const patch = filterImportedWallpaper(current, payload);
+        const patch = AuraSettingsSchema.changedPatch(current, payload);
         if (!Object.keys(patch).length) return current;
         next = { ...current, ...clone(patch) };
       } else if (action === 'importSettings') {
@@ -165,7 +156,7 @@
       return clone(latestSnapshot || snapshot);
     },
     update(patch, expectedImportRevision = latestSnapshot?._auraImportRevision || 0, acknowledge) {
-      try { validatePatch(patch); } catch (error) { return Promise.reject(error); }
+      try { AuraSettingsSchema.validatePatch(patch); } catch (error) { return Promise.reject(error); }
       return serializedClient('update', { patch: clone(patch), expectedImportRevision }, acknowledge);
     },
     importSettings(patch, expectedRevision) {

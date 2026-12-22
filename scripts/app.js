@@ -8,34 +8,14 @@
     },
   };
 
-  const ICON_COLORS = {
-    primary:   { bg: 'var(--md-sys-color-primary-container)',   fg: 'var(--md-sys-color-on-primary-container)' },
-    secondary: { bg: 'var(--md-sys-color-secondary-container)', fg: 'var(--md-sys-color-on-secondary-container)' },
-    tertiary:  { bg: 'var(--md-sys-color-tertiary-container)',  fg: 'var(--md-sys-color-on-tertiary-container)' },
-    blue:      { bg: '#d3e3fd', fg: '#041e49' },
-    green:     { bg: '#c4eed0', fg: '#072711' },
-    coral:     { bg: '#ffdad6', fg: '#410002' },
-    amber:     { bg: '#ffdea6', fg: '#261900' },
-    violet:    { bg: '#eaddff', fg: '#21005d' },
-  };
-
-  const MATERIAL_ICONS = [
-    'mail', 'play_circle', 'code', 'cloud', 'live_tv', 'edit_note',
-    'map', 'translate', 'terminal', 'music_note', 'photo_library', 'shopping_bag',
-    'newspaper', 'school', 'work', 'chat', 'forum', 'auto_awesome',
-    'bookmark', 'star', 'favorite', 'explore', 'public', 'palette',
-    'movie', 'sports_esports', 'podcasts', 'calendar_month', 'folder', 'description',
-    'calculate', 'lightbulb', 'rocket_launch', 'science', 'headphones', 'smart_toy',
-  ];
+  const ICON_COLORS = AuraLinkIcons.colors;
+  const { normalizeUrl } = AuraLinkIcons;
 
   let state = null;
   let launcherOpen = false;
   let contextTarget = null;
   let contextTrigger = null;
-  let editingId = null;
-  let editingOriginal = null;
-  let linkSubmitting = false;
-  let linkDialogSession = 0;
+  let linkEditor;
   let settingsReady = false;
   let failedLinkOperation = null;
   const settingsController = AuraSettings.create({
@@ -51,17 +31,6 @@
     onError: reportSettingsError,
     onSaved: () => $('settingsSaveNotice')?.remove(),
   });
-  let draftIconType = 'material';
-  let pendingIconReader = null;
-  // Keep each tab's selection independent, including the Lawnicon name and paths as a pair.
-  let draftLawnicon = null;
-  let draftMaterialIcon = 'public';
-  let lawniconsData = null;
-  let lawniconsPromise = null;
-  let lawniconFiltered = [];
-  let lawniconRendered = 0;
-
-  let draftIconColor = 'primary';
 
   const $ = (id) => document.getElementById(id);
   const rootEl = document.documentElement;
@@ -76,10 +45,7 @@
   const searchClearBtn = $('searchClearBtn');
   const searchSuggestions = $('searchSuggestions');
 
-  let suggestTimer = null;
-  let suggestAbort = null;
-  let currentSuggestions = [];
-  let activeSuggestIdx = -1;
+  let suggestions;
   const engineBtns = document.querySelectorAll('.engine-switch__btn');
 
   // Launcher & Dock
@@ -123,7 +89,7 @@
   const keepCloseBtn = $('keepCloseBtn');
   const googleKeepIframe = $('googleKeepIframe');
   const onboardingOverlay = $('onboardingOverlay');
-  const onboardingTitle = $('onboardingTitle');
+  const onboardingBadge = $('onboardingA9Badge');
   const onboardingSubtitle = $('onboardingSubtitle');
   const onboardingPermStorage = $('onboardingPermStorage');
   const onboardingPermTabs = $('onboardingPermTabs');
@@ -135,6 +101,7 @@
   const modePills = document.querySelectorAll('#modePills .mode-pill');
   const customAccentPicker = $('customAccentPicker');
   const customAccentHex = $('customAccentHex');
+  let accentEditor;
   const monetSwitch = $('monetSwitch');
   const monetPaletteRow = $('monetPaletteRow');
   const logoSizeRange = $('logoSizeRange');
@@ -156,6 +123,13 @@
   const spectrumRadiusRange = $('spectrumRadiusRange');
   const linkTargetPills = document.querySelectorAll('#linkTargetPills .mode-pill');
   const dockPositionPills = document.querySelectorAll('#dockPositionPills .mode-pill');
+  const dockModePills = document.querySelectorAll('#dockModePills .mode-pill');
+  const launcherModePills = document.querySelectorAll('#launcherModePills .mode-pill');
+  const notesWindow = $('notesWindow');
+  let notes;
+  const preferenceSwitches = ['showNotesInLauncher', 'gestureTrackpadLauncher', 'shortcutSlashSearch',
+    'a11yReduceMotion', 'a11yHighContrast', 'a11yBoldText'];
+  const motionRange = $('a11yReduceMotionLevelRange');
   const wallpaperTypeTabs = document.querySelectorAll('#wallpaperTypeTabs .icon-type-tab');
   const wpBingPanel = $('wpBingPanel');
   const wpAnimePanel = $('wpAnimePanel');
@@ -204,33 +178,8 @@
   const ctxPinIcon = $('ctxPinIcon');
   const ctxPinLabel = $('ctxPinLabel');
   const linkDialogScrim = $('linkDialogScrim');
-  const linkDialogTitle = $('linkDialogTitle');
-  const linkForm = $('linkForm');
-  const linkNameInput = $('linkNameInput');
-  const linkUrlInput = $('linkUrlInput');
-  const linkPinnedSwitch = $('linkPinnedSwitch');
-  const dialogIconPreview = $('dialogIconPreview');
-  const iconTypeTabs = document.querySelectorAll('#linkDialog .icon-type-tab');
-  const iconColorPicker = $('iconColorPicker');
-  const panelMaterial = $('panelMaterial');
-  const panelLawnicon = $('panelLawnicon');
-  const panelImage = $('panelImage');
-  const panelFavicon = $('panelFavicon');
-  const materialIconGrid = $('materialIconGrid');
-  const lawniconSearchInput = $('lawniconSearchInput');
-  const lawniconGrid = $('lawniconGrid');
-  const lawniconCount = $('lawniconCount');
-  const lawniconHint = $('lawniconHint');
-  const dialogSaveBtn = $('dialogSaveBtn');
-  const colorDots = document.querySelectorAll('.color-dot');
-  const linkIconUrlInput = $('linkIconUrlInput');
-  const linkIconFileInput = $('linkIconFileInput');
-  const imageDraft = AuraLinkIcons.imageDraft(linkIconUrlInput);
-  let previewLink = null;
-  const iconReadError = $('iconReadError');
-  const dialogCancelBtn = $('dialogCancelBtn');
 
-  function reportSettingsError(error, operation = null, currentLink = null) {
+  function reportSettingsError(error, operation = null, currentLink = null, retryForm = null) {
     console.warn('Aura Tab settings operation failed', error);
     const noticeId = operation ? 'linkSaveNotice' : 'settingsSaveNotice';
     let notice = $(noticeId);
@@ -256,17 +205,12 @@
       : AuraI18n.t('settingsSaveFailed', '设置未保存，请重试。');
     notice.replaceChildren(text);
     if (conflict && currentLink && operation?.type === 'edit') {
-      const dialog = linkDialogSession;
       text.textContent = `${AuraI18n.t('settingsLinkReview', '其他标签页保存了以下链接。请核对后再覆盖。')}\n${currentLink.name}\n${currentLink.url}`;
       const overwrite = document.createElement('button');
       overwrite.type = 'button';
       overwrite.textContent = AuraI18n.t('settingsLinkOverwrite', '用当前输入覆盖');
-      overwrite.addEventListener('click', () => {
-        if (dialog !== linkDialogSession || editingId !== currentLink.id) return;
-        // Only authorize replacement of the snapshot actually shown for review.
-        editingOriginal = structuredClone(currentLink);
-        return linkForm.requestSubmit();
-      });
+      // Authorize only the snapshot shown for review, never a later version.
+      overwrite.addEventListener('click', () => retryForm(currentLink));
       notice.appendChild(overwrite);
     } else if (!conflict && !missing) {
       const retry = document.createElement('button');
@@ -277,7 +221,7 @@
         if (!settingsReady) { window.location.reload(); return; }
         if (!operation) await settingsController.flush();
         else if (operation.type === 'edit' || operation.type === 'add') {
-          if (operation === failedLinkOperation) linkForm.requestSubmit();
+          if (operation === failedLinkOperation) retryForm();
         } else await commitLink(operation);
         retry.disabled = false;
       });
@@ -297,25 +241,23 @@
   }
 
   function bindSliderFlush() {
-    [logoSizeRange, shortcutIconSizeRange, pageScaleRange, glassBlurRange, glassOpacityRange, dragIntensityRange, spectrumOpacityRange, spectrumRadiusRange, wpBlurRange, wpDimRange, mediaShelfWidthRange, cursorSizeRange].forEach((input) => {
+    [logoSizeRange, shortcutIconSizeRange, pageScaleRange, glassBlurRange, glassOpacityRange, dragIntensityRange, spectrumOpacityRange, spectrumRadiusRange, wpBlurRange, wpDimRange, mediaShelfWidthRange, cursorSizeRange, motionRange].forEach((input) => {
       input.addEventListener('change', flushSliderSettings);
       input.addEventListener('pointerup', flushSliderSettings);
       input.addEventListener('keyup', flushSliderSettings);
     });
   }
 
-  async function commitLink(operation) {
-    const fromForm = operation.type === 'add' || operation.type === 'edit';
-    const dialog = linkDialogSession;
+  async function commitLink(operation, form = null) {
     try {
       const snapshot = await AuraStorage.editLink(operation);
       settingsController.receive(snapshot);
-      if (fromForm && dialog !== linkDialogSession) return false;
+      if (form && !form.isCurrent()) return false;
       failedLinkOperation = null;
       $('linkSaveNotice')?.remove();
       return true;
     } catch (error) {
-      if (fromForm && dialog !== linkDialogSession) return false;
+      if (form && !form.isCurrent()) return false;
       let currentLink = null;
       if (operation.type === 'edit' && error.code === 'LINK_CONFLICT') {
         try {
@@ -325,10 +267,10 @@
         } catch (readError) {
           error = readError;
         }
-        if (dialog !== linkDialogSession) return false;
+        if (form && !form.isCurrent()) return false;
       }
       failedLinkOperation = error.code === 'LINK_CONFLICT' || error.code === 'LINK_MISSING' ? null : operation;
-      reportSettingsError(error, operation, currentLink);
+      reportSettingsError(error, operation, currentLink, form?.retry);
       return false;
     }
   }
@@ -339,18 +281,19 @@
     const has = (...fields) => fields.some((field) => changed.has(field));
     // Cancel even same-image refreshes before language loading can yield.
     if (has('_auraImportRevision')) ++wallpaperGeneration;
-    if (has('engine', 'language', 'searchSuggestionsEnabled')) invalidateSuggestions();
+    if (has('engine', 'language', 'searchSuggestionsEnabled')) suggestions.dismiss();
     if (has('engine')) applyEngine(state.engine, false);
-    if (has('theme', 'seed', 'customAccent', 'monetEnabled', 'logoSize', 'shortcutIconSize', 'pageScale', 'glassBlur', 'glassOpacity', 'mediaShelfWidth', 'cursorTheme', 'cursorSize', 'cursorPhysics', 'dockPosition')) applyAppearance(false, changed);
+    if (has('theme', 'seed', 'customAccent', 'monetEnabled', 'logoSize', 'shortcutIconSize', 'pageScale', 'glassBlur', 'glassOpacity', 'mediaShelfWidth', 'cursorTheme', 'cursorSize', 'cursorPhysics',
+      'dockPosition', 'dockMode', 'launcherMode', 'gestureTrackpadLauncher', 'a11yHighContrast', 'a11yBoldText', 'a11yReduceMotion', 'a11yReduceMotionLevel')) applyAppearance(false, changed);
     if (has('links', 'linkTarget')) renderDock();
-    if (has('links', 'linkTarget', 'expGoogleKeep')) renderLauncher(true);
+    if (has('links', 'linkTarget', 'expGoogleKeep', 'showNotesInLauncher')) renderLauncher(true);
     if (has('expGoogleKeep') && !state.expGoogleKeep) closeKeepWindow();
     if (has('musicSpectrum') && !state.musicSpectrum && typeof AuraSpectrum !== 'undefined') AuraSpectrum.stopCapture();
     if (has('spectrumOpacity', 'spectrumRadius') && typeof AuraSpectrum !== 'undefined') AuraSpectrum.setOptions({ opacity: state.spectrumOpacity, radius: state.spectrumRadius });
     // Only synchronize the URL field when the committed URL itself changed.
     syncSettingsUI(has('wallpaperUrl') && document.activeElement !== wallpaperUrlInput, changed);
     if (has('timeFormat', 'showSeconds', 'calendarJapaneseEra', 'dateFormat', 'calShowCnFestivals', 'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays', 'calendarUseGoogleIframe', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext', 'shelfPushDock', 'musicSpectrum')) AuraInfoShelf.refresh(state, keys);
-    else if (has('mediaShelfWidth', 'dockPosition', 'pageScale')) AuraInfoShelf.updateDockPush();
+    else if (has('mediaShelfWidth', 'dockPosition', 'dockMode', 'pageScale', 'a11yBoldText')) AuraInfoShelf.updateDockPush();
     if (has('language')) void refreshLanguage().catch(reportSettingsError);
     if (has('wallpaperBlur', 'wallpaperDim')) syncWallpaperSliders();
     if (has('wallpaperType') || (state.wallpaperType === 'custom' && has('wallpaperUrl', '_customRef')) ||
@@ -394,120 +337,18 @@
     }
   }
 
-  function normalizeUrl(raw) {
-    const trimmed = raw.trim();
-    if (!trimmed) return '';
-    if (/^https?:\/\//i.test(trimmed)) return trimmed;
-    return `https://${trimmed}`;
-  }
-
-  function getFaviconUrl(siteUrl) {
-    try {
-      const u = new URL(normalizeUrl(siteUrl));
-      return `https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(u.origin)}`;
-    } catch {
-      return '';
-    }
-  }
-
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  const STROKE_CAPS = ['butt', 'round', 'square'];
-  const STROKE_JOINS = ['miter', 'round', 'bevel'];
-
-  function buildLawniconSvg(entry, className = 'lawnicon-svg') {
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    const vb = entry.v || 192;
-    svg.setAttribute('viewBox', `0 0 ${vb} ${vb}`);
-    svg.setAttribute('aria-hidden', 'true');
-    if (className) svg.setAttribute('class', className);
-
-    for (const p of (entry.p || [])) {
-      const path = document.createElementNS(SVG_NS, 'path');
-      path.setAttribute('d', p.d);
-      path.setAttribute('fill', p.f ? 'currentColor' : 'none');
-      if (p.e) path.setAttribute('fill-rule', 'evenodd');
-      if (p.w === 0) {
-        path.setAttribute('stroke', 'none');
-      } else {
-        path.setAttribute('stroke', 'currentColor');
-        path.setAttribute('stroke-width', String(p.w ?? 12));
-        path.setAttribute('stroke-linecap', STROKE_CAPS[p.c ?? 1] || 'round');
-        path.setAttribute('stroke-linejoin', STROKE_JOINS[p.j ?? 1] || 'round');
-      }
-      svg.appendChild(path);
-    }
-    return svg;
-  }
-
-  function hasLawnicon(icon) {
-    const paths = icon?.lawniconDef?.p;
-    return typeof icon?.iconValue === 'string' && icon.iconValue.trim() !== '' &&
-      Array.isArray(paths) && paths.length > 0 &&
-      paths.every(path => typeof path?.d === 'string' && path.d.trim() !== '');
-  }
-
-  function buildLinkIconContent(link, imgClass, monogramClass) {
-    const palette = ICON_COLORS[link.iconColor] || ICON_COLORS.primary;
-    const style = `--item-bg: ${palette.bg}; --item-fg: ${palette.fg};`;
-
-    if (link.iconType === 'material') {
-      const icon = document.createElement('md-icon');
-      icon.textContent = link.iconValue || 'public';
-      return { style, node: icon };
-    }
-
-    if (link.iconType === 'lawnicon') {
-      if (hasLawnicon(link)) return { style, node: buildLawniconSvg(link.lawniconDef, 'lawnicon-svg') };
-      // A missing selection (including old incomplete records) must stay local.
-      const placeholder = document.createElement('md-icon');
-      placeholder.textContent = 'image';
-      return { style, node: placeholder };
-    }
-
-    if (link.iconType === 'image' && link.iconValue) {
-      const img = document.createElement('img');
-      img.className = imgClass;
-      img.src = link.iconValue;
-      img.alt = link.name || '';
-      img.onerror = () => {
-        const mono = document.createElement('span');
-        mono.className = monogramClass;
-        mono.textContent = (img.alt || '?').slice(0, 1).toUpperCase();
-        img.replaceWith(mono);
-      };
-      return { style, node: img };
-    }
-
-    const fav = getFaviconUrl(link.url);
-    if (fav) {
-      const img = document.createElement('img');
-      img.className = imgClass;
-      img.src = fav;
-      img.alt = link.name || '';
-      img.onerror = () => {
-        const mono = document.createElement('span');
-        mono.className = monogramClass;
-        mono.textContent = (img.alt || '?').slice(0, 1).toUpperCase();
-        img.replaceWith(mono);
-      };
-      return { style: `--item-bg: var(--md-sys-color-surface-container-highest); --item-fg: var(--md-sys-color-on-surface);`, node: img };
-    }
-
-    const mono = document.createElement('span');
-    mono.className = monogramClass;
-    mono.textContent = (link.name || '?').slice(0, 1).toUpperCase();
-    return { style, node: mono };
-  }
-
   function applyEngine(engine, persist = true) {
     const key = ENGINES[engine] ? engine : 'google';
-    if (state?.engine !== key) invalidateSuggestions();
+    if (state?.engine !== key) suggestions?.dismiss();
     state.engine = key;
     rootEl.setAttribute('data-engine', key);
     searchInput.placeholder = key === 'google'
       ? AuraI18n.t('searchPlaceholderGoogle', '在 Google 上搜索...')
       : AuraI18n.t('searchPlaceholderBing', '在必应上搜索...');
 
+    searchInput.setAttribute('aria-label', searchInput.placeholder);
+    searchClearBtn.setAttribute('aria-label', AuraI18n.t('searchClearLabel', '清空搜索框'));
+    $('searchSubmitBtn').setAttribute('aria-label', AuraI18n.t('searchTooltip', '搜索'));
     logoGoogle.classList.toggle('is-active', key === 'google');
     logoBing.classList.toggle('is-active', key === 'bing');
 
@@ -520,10 +361,74 @@
     if (persist) void persistSettings(['engine']);
   }
 
+  function motionScale() {
+    return state.a11yReduceMotion ? 1 - (state.a11yReduceMotionLevel ?? 50) / 100 : 1;
+  }
+
+  // Shorten finite transitions, slow continuous loops instead of accelerating them.
+  // CSS handles 100% so no frame is shown in the initial animation pose.
+  function scaleMotion(animation) {
+    const scale = motionScale();
+    const continuous = animation.effect?.getTiming().iterations === Infinity;
+    const rate = continuous ? scale : 1 / Math.max(scale, 0.05);
+    if (animation.playbackRate !== rate) animation.updatePlaybackRate(rate);
+  }
+
+  function updateMotion() {
+    const scale = motionScale();
+    const previous = rootEl.getAttribute?.('data-motion');
+    if (scale === 1 && previous === 'normal') return;
+    // animation:none cancels the entrance without firing animationend.
+    if (scale === 0) {
+      delete settingsWindow.dataset.settingsTransition;
+      activeLaunch?.skip();
+    }
+    rootEl.setAttribute('data-motion', scale === 0 ? 'off' : scale === 1 ? 'normal' : 'reduced');
+    rootEl.style.setProperty('--motion-scale', String(scale));
+    if (typeof AuraSpectrum !== 'undefined') AuraSpectrum.setOptions({ motion: scale });
+    if (scale > 0 && (previous === 'off' || previous === 'reduced' || scale < 1)) {
+      for (const animation of document.getAnimations?.() || []) {
+        // Removing animation:none recreates CSS entrances on already visible panels.
+        // Finish those before paint, not transitions, loops or later user actions.
+        if (previous === 'off' && animation.animationName &&
+            Number.isFinite(animation.effect?.getTiming().iterations)) {
+          animation.finish();
+        } else {
+          scaleMotion(animation);
+        }
+      }
+    }
+  }
+
+  function setSelected(button, selected) {
+    button.classList.toggle('is-active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+
   function applyAppearance(persist = true, changed = null) {
     const has = key => !changed || changed.has(key);
     if (has('theme')) rootEl.setAttribute('data-theme', state.theme);
+    if (has('gestureTrackpadLauncher')) {
+      rootEl.setAttribute('data-launcher-gestures', String(state.gestureTrackpadLauncher !== false));
+    }
     if (has('dockPosition')) rootEl.setAttribute('data-dock-position', state.dockPosition || 'center');
+    if (has('dockMode')) {
+      const mode = state.dockMode || 'pill';
+      if (rootEl.getAttribute?.('data-dock-mode') !== mode) {
+        rootEl.setAttribute('data-dock-switching', '');
+        rootEl.setAttribute('data-dock-mode', mode);
+        // Commit the new alignment after shelf measurements, before paint.
+        // Only the horizontal transition is suppressed, not the entrance.
+        queueMicrotask(() => {
+          void dockItems.offsetWidth;
+          rootEl.removeAttribute('data-dock-switching');
+        });
+      }
+    }
+    if (has('launcherMode')) rootEl.setAttribute('data-launcher-mode', state.launcherMode || 'window');
+    if (has('a11yHighContrast')) rootEl.setAttribute('data-high-contrast', String(!!state.a11yHighContrast));
+    if (has('a11yBoldText')) rootEl.setAttribute('data-bold-text', String(!!state.a11yBoldText));
+    if (has('a11yReduceMotion') || has('a11yReduceMotionLevel')) updateMotion();
     if (has('seed')) rootEl.setAttribute('data-seed', state.seed);
     if (has('logoSize')) rootEl.style.setProperty('--logo-height', `${state.logoSize || 46}px`);
     if (has('shortcutIconSize')) rootEl.style.setProperty('--shortcut-icon-size', `${state.shortcutIconSize || 26}px`);
@@ -534,16 +439,21 @@
     if (typeof AuraCursor !== 'undefined' && (has('theme') || has('cursorSize') || has('cursorTheme') || has('cursorPhysics'))) AuraCursor.refresh(state);
     if (!has('theme') && !has('seed') && !has('customAccent') && !has('monetEnabled')) return;
 
+    let seedHex = '#1a73e8';
     seedSwatches.forEach((el) => {
-      el.classList.toggle('is-active', !state.customAccent && !state.monetEnabled && el.dataset.seed === state.seed);
+      if (el.dataset.seed === state.seed) seedHex = el.style.getPropertyValue('--swatch').trim() || seedHex;
+      setSelected(el, !state.customAccent && !state.monetEnabled && el.dataset.seed === state.seed);
     });
-    modePills.forEach((el) => el.classList.toggle('is-active', el.dataset.mode === state.theme));
+    modePills.forEach((el) => setSelected(el, el.dataset.mode === state.theme));
     monetSwitch.checked = Boolean(state.monetEnabled);
 
+    const accent = state.customAccent || seedHex;
+    customAccentPicker.value = accent;
+    customAccentPicker.style.setProperty('--accent-color', accent);
+    customAccentPicker.classList.toggle('is-active', Boolean(state.customAccent && !state.monetEnabled));
+    customAccentHex.textContent = accent.toUpperCase();
     if (state.customAccent) {
-      customAccentPicker.value = state.customAccent;
-      customAccentHex.textContent = state.customAccent.toUpperCase();
-      AuraMonet.applyCustomHex(state.customAccent, state.theme);
+      AuraMonet.applyCustomHex(state.customAccent, state.theme, state.monetEnabled);
     } else {
       AuraMonet.clearCustom();
     }
@@ -875,14 +785,41 @@
     }
   }
 
-  let isLaunching = false;
+  let activeLaunch = null;
+
+  // Sakuraba_Haruhi's 18-segment launch arc. The final anchor is the viewport
+  // center; animate offsets instead of changing left/top on every frame.
+  function launchKeyframes(dx, dy) {
+    const straight = Math.abs(dx) < 12 || Math.abs(dy) < 12;
+    const frames = [], steps = 18;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const p = 1 - (1 - t) ** 3;
+      const theta = p * Math.PI / 2;
+      const fast = Math.sin(theta), slow = 1 - Math.cos(theta);
+      // Above center, lead vertically; below it, lead horizontally.
+      const x = dx * ((straight ? p : dy > 0 ? slow : fast) - 1);
+      const y = dy * ((straight ? p : dy > 0 ? fast : slow) - 1);
+      frames.push({
+        offset: t,
+        transform: `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${1 + 0.75 * p})`,
+        borderRadius: `${26 + 4 * p}px`,
+      });
+    }
+    return frames;
+  }
 
   function triggerAndroid12Launch(link, iconEl, targetUrl) {
-    if (isLaunching) return;
-    isLaunching = true;
+    if (activeLaunch) return;
+    const blank = state.linkTarget === 'blank';
+    function navigate() {
+      if (blank) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      else window.location.href = targetUrl;
+    }
+    if (!motionScale()) return navigate();
 
     const rect = iconEl.getBoundingClientRect();
-    const cs = getComputedStyle(iconEl);
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     const palette = ICON_COLORS[link.iconColor] || ICON_COLORS.primary;
 
     const overlay = document.createElement('div');
@@ -896,50 +833,100 @@
     const startSize = Math.max(rect.width, rect.height);
     const surface = document.createElement('div');
     surface.className = 'android12-launch-surface';
-    surface.style.left = `${rect.left + rect.width / 2}px`;
-    surface.style.top = `${rect.top + rect.height / 2}px`;
+    surface.style.left = `${x}px`;
+    surface.style.top = `${y}px`;
     surface.style.width = `${startSize}px`;
     surface.style.height = `${startSize}px`;
     surface.style.borderRadius = '50%';
 
     const iconWrap = document.createElement('div');
     iconWrap.className = 'android12-launch-icon';
-    iconWrap.style.left = `${rect.left + rect.width / 2}px`;
-    iconWrap.style.top = `${rect.top + rect.height / 2}px`;
+    iconWrap.style.left = `${x}px`;
+    iconWrap.style.top = `${y}px`;
     iconWrap.style.width = `${rect.width}px`;
     iconWrap.style.height = `${rect.height}px`;
-    const { node } = buildLinkIconContent(link, 'launcher-tile__img', 'launcher-tile__monogram');
+    const { node } = AuraLinkIcons.buildLinkIconContent(link, 'launcher-tile__img', 'launcher-tile__monogram');
     iconWrap.appendChild(node);
 
     overlay.append(surface, iconWrap);
     document.body.appendChild(overlay);
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        overlay.classList.add('is-expanding');
-      });
-    });
-
-    setTimeout(() => {
-      if (state.linkTarget === 'blank') {
-        window.open(targetUrl, '_blank', 'noopener,noreferrer');
-        overlay.classList.add('is-fading');
-        setTimeout(() => {
-          overlay.remove();
-          isLaunching = false;
-        }, 230);
-      } else {
-        window.location.href = targetUrl;
+    // Resolve the initial surface before expanding. Read the shared ms tokens
+    // once, so background, icon and reduced-motion fallback use one timeline.
+    const css = getComputedStyle(overlay);
+    const duration = parseFloat(css.getPropertyValue('--md-sys-motion-duration-launch')) || 440;
+    const fade = parseFloat(css.getPropertyValue('--md-sys-motion-duration-launch-fade')) || 220;
+    void surface.offsetWidth;
+    let animation, timer, committed = false;
+    function cleanup() {
+      if (activeLaunch !== launch) return;
+      activeLaunch = null;
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', cleanup);
+      window.removeEventListener('hashchange', fadeOut);
+      window.navigation?.removeEventListener('navigatesuccess', fadeOut);
+      window.navigation?.removeEventListener('navigateerror', fadeOut);
+      if (animation) {
+        animation.onfinish = animation.oncancel = null;
+        animation.cancel();
       }
-    }, 450);
+      overlay.remove();
+    }
+    function fadeOut() {
+      if (activeLaunch !== launch) return;
+      clearTimeout(timer);
+      overlay.classList.add('is-fading');
+      timer = setTimeout(cleanup, (fade + 10) * motionScale());
+    }
+    function finish() {
+      if (activeLaunch !== launch || committed) return;
+      committed = true;
+      clearTimeout(timer);
+      if (blank) {
+        fadeOut();
+      } else {
+        // Setting href only starts a request. Keep the last frame until pagehide;
+        // fade here only when the browser stays on this document.
+        window.addEventListener('hashchange', fadeOut);
+        window.navigation?.addEventListener('navigatesuccess', fadeOut);
+        window.navigation?.addEventListener('navigateerror', fadeOut);
+        // Downloads and 204 responses can leave without a completion event.
+        // This is a navigation watchdog, not a motion duration.
+        timer = setTimeout(fadeOut, 12000);
+      }
+      try { navigate(); }
+      catch (error) { cleanup(); throw error; }
+    }
+    const launch = { skip() { finish(); cleanup(); } };
+    activeLaunch = launch;
+    window.addEventListener('pagehide', cleanup, { once: true });
+
+    if (typeof iconWrap.animate === 'function') {
+      try {
+        const frames = launchKeyframes(window.innerWidth / 2 - x, window.innerHeight / 2 - y);
+        animation = iconWrap.animate(frames, { duration, easing: 'linear' });
+        iconWrap.style.transition = 'none';
+        scaleMotion(animation);
+        animation.onfinish = animation.oncancel = finish;
+      } catch {
+        // Keep the existing CSS center transition if WAAPI is unavailable.
+        animation?.cancel();
+        animation = null;
+        iconWrap.style.transition = '';
+      }
+    }
+    overlay.classList.add('is-expanding');
+    // Background tabs may not deliver animation callbacks.
+    timer = setTimeout(finish, animation ? duration + 80 : (duration + 10) * motionScale());
   }
 
   let updateDock;
   function renderDock() {
     updateDock ??= createAuraDock(dockItems, {
-      normalizeUrl, buildIcon: buildLinkIconContent, launch: triggerAndroid12Launch, menu: openContextMenu,
+      normalizeUrl, buildIcon: AuraLinkIcons.buildLinkIconContent, launch: triggerAndroid12Launch, menu: openContextMenu,
     });
     updateDock(state.links, state.linkTarget);
+    if (state.dockMode === 'taskbar') AuraInfoShelf.updateDockPush();
   }
 
   let launcherDirty = true;
@@ -990,6 +977,9 @@
     const moreBtn = document.createElement('button');
     moreBtn.type = 'button';
     moreBtn.className = 'launcher-tile__more';
+    moreBtn.setAttribute('aria-haspopup', 'menu');
+    moreBtn.setAttribute('aria-controls', 'itemContextMenu');
+    moreBtn.setAttribute('aria-expanded', 'false');
     const moreIcon = document.createElement('md-icon');
     moreIcon.textContent = 'more_vert';
     moreBtn.appendChild(moreIcon);
@@ -998,11 +988,12 @@
       e.stopPropagation();
       const rect = moreBtn.getBoundingClientRect();
       openContextMenu(rect.left, rect.bottom + 4, link.id, moreBtn);
+      if (!itemContextMenu.hidden && e.detail === 0) itemContextMenu.querySelector('[data-action]')?.focus({ preventScroll: true });
     });
 
     const iconWrap = document.createElement('div');
     iconWrap.className = 'launcher-tile__icon';
-    const { style, node } = buildLinkIconContent(link, 'launcher-tile__img', 'launcher-tile__monogram');
+    const { style, node } = AuraLinkIcons.buildLinkIconContent(link, 'launcher-tile__img', 'launcher-tile__monogram');
     iconWrap.setAttribute('style', style);
     iconWrap.appendChild(node);
 
@@ -1022,7 +1013,7 @@
       e.preventDefault();
       openContextMenu(e.clientX, e.clientY, link.id, tile);
     });
-    return tile;
+    return { tile, moreBtn };
   }
 
   function renderLauncher(invalidate = false) {
@@ -1030,19 +1021,26 @@
     if (!launcherOpen) return;
     const query = launcherFilterInput.value.trim().toLowerCase();
     if (!launcherDirty && query === launcherQuery) return;
+    const launcherNotes = state.showNotesInLauncher === false ? null : notes;
     const first = !launcherTiles;
     const started = first ? globalThis.performance?.now() : 0;
     if (launcherDirty) {
       const next = new Map();
+      const moreLabel = AuraI18n.t('launcherMore', '更多操作');
       // Only compare on data changes, never on each keystroke. Do not stringify image URLs.
       for (const link of state.links) {
         const old = launcherTiles?.get(link.id);
         const prev = old?.link;
         const reuse = prev && prev.name === link.name && prev.url === link.url &&
           prev.pinned === link.pinned && prev.iconType === link.iconType &&
-          prev.iconValue === link.iconValue && prev.iconColor === link.iconColor &&
+          prev.iconValue === link.iconValue && prev.iconColor === link.iconColor && prev.svgTint === link.svgTint &&
           auraEqual(prev.lawniconDef, link.lawniconDef);
-        const tile = reuse ? old.tile : createLauncherTile(link);
+        const entry = reuse ? old : { ...createLauncherTile(link), link, name: link.name.toLowerCase(), url: link.url.toLowerCase() };
+        const { tile, moreBtn } = entry;
+        if (entry.moreLabel !== moreLabel) {
+          moreBtn.setAttribute('aria-label', moreLabel + ' · ' + link.name);
+          entry.moreLabel = moreLabel;
+        }
         if (state.linkTarget === 'blank' && tile.target !== '_blank') {
           tile.target = '_blank';
           tile.rel = 'noopener noreferrer';
@@ -1050,13 +1048,15 @@
           tile.removeAttribute('target');
           tile.removeAttribute('rel');
         }
-        next.set(link.id, reuse ? old : { link, tile, name: link.name.toLowerCase(), url: link.url.toLowerCase() });
+        next.set(link.id, entry);
       }
       // A saved preference alone must not reactivate a withdrawn experiment.
       launcherKeep = expGoogleKeepSwitch && state.expGoogleKeep ? createKeepTile() : null;
       launcherTiles = next;
       const nodes = Array.from(next.values(), entry => entry.tile);
       if (launcherKeep) nodes.unshift(launcherKeep);
+      if (launcherNotes) nodes.unshift(launcherNotes.tile);
+      else if (notes && document.activeElement === notes.tile) launcherFilterInput.focus({ preventScroll: true });
       if (first) {
         launcherGrid.replaceChildren(...nodes);
       } else {
@@ -1072,7 +1072,7 @@
       }
       launcherDirty = false;
     }
-    let visible = 0;
+    let visible = launcherNotes?.filter(query) ? 1 : 0;
     if (launcherKeep) {
       launcherKeep.hidden = !['google keep', '笔记', 'メモ'].some(label => label.includes(query));
       if (!launcherKeep.hidden) visible++;
@@ -1102,6 +1102,7 @@
   // the launcher scrim (25) and Dock (40), without reparenting focused controls.
   const shelfRoot = $('infoShelfWrap');
   const panelOrder = [];
+  const panelFocus = new WeakMap();
 
   function setPanelFront(panel, visible = true) {
     if (!panel) return;
@@ -1109,22 +1110,43 @@
     const index = panelOrder.indexOf(panel);
     if (index >= 0) panelOrder.splice(index, 1);
     if (visible) panelOrder.push(panel);
-    else panel.style.zIndex = '';
+    else {
+      panelFocus.delete(panel);
+      panel.style.zIndex = '';
+    }
     panelOrder.forEach((root, i) => { root.style.zIndex = String(30 + i); });
   }
 
   function focusFrontPanel(fallback) {
     const front = panelOrder.at(-1);
-    const target = front === launcherSheet ? launcherFilterInput
+    // Focus the same live control: native inputs retain their selection on blur.
+    // Hidden or inert descendants can reject focus; fall back to the panel default.
+    const previous = panelFocus.get(front);
+    if (previous?.isConnected && front.contains(previous) && !previous.disabled) {
+      previous.focus({ preventScroll: true });
+      if (document.activeElement === previous) return;
+    }
+    const target = front === notesWindow ? $('notesTextarea')
+      : front === launcherSheet ? launcherFilterInput
       : front === shelfRoot ? $('datePillBtn') : front || fallback;
     target?.focus({ preventScroll: true });
   }
 
-  function toggleLauncher(force, { restoreFocus = true, keepCalendar = false } = {}) {
+  function restorePanelFocus(event, fallback) {
+    if (panelOrder.length) {
+      // Never steal focus from an underlying window or the calendar.
+      if (!launcherOpen && !settingsVisible()) suggestions.dismiss();
+      focusFrontPanel(fallback);
+      return;
+    }
+    if (!suggestions.resumeFromPanel(event, fallback === searchInput)) focusFrontPanel(fallback);
+  }
+
+  function toggleLauncher(force, { restoreFocus = true, keepCalendar = false, event } = {}) {
     // During settings preview the Dock button closes the launcher in one click.
     if (force === undefined && launcherOpen && !settingsVisible() && panelOrder.at(-1) !== launcherSheet) {
       setPanelFront(launcherSheet);
-      launcherFilterInput.focus({ preventScroll: true });
+      focusFrontPanel();
       return;
     }
     launcherOpen = typeof force === 'boolean' ? force : !launcherOpen;
@@ -1136,11 +1158,12 @@
     AuraInfoShelf.closePopover({ keepCalendar });
     setPanelFront(launcherSheet, launcherOpen);
     if (launcherOpen) {
+      suggestions.suspendForPanel();
       renderLauncher();
       launcherFilterInput.focus({ preventScroll: true });
     } else {
       closeContextMenu();
-      if (restoreFocus) focusFrontPanel(searchInput);
+      if (restoreFocus) restorePanelFocus(event, searchInput);
     }
   }
 
@@ -1177,9 +1200,11 @@
     iframeEl,
     minW = 390,
     minH = 360,
+    onFinish,
   }) {
     if (!win || !titleBar || !body) return { cancelGesture: () => {}, updateScrollbar: () => {} };
     let owner = null;
+    let touchOwner = false;
     let pointerId = null;
     let startX = 0;
     let startY = 0;
@@ -1192,19 +1217,19 @@
     let settleTimer = null;
 
     function applyDragEffects(vx, vy) {
-      const mult = state.dragEffectIntensity ?? 1.0;
+      const mult = (state.dragEffectIntensity ?? 1.0) * motionScale();
 
-      if (state.drag3dTilt) {
+      if (state.drag3dTilt && mult) {
         const maxRotY = 14 * mult;
         const maxRotX = 12 * mult;
         const rotY = Math.max(-maxRotY, Math.min(maxRotY, vx * 0.45 * mult));
         const rotX = Math.max(-maxRotX, Math.min(maxRotX, -vy * 0.4 * mult));
-        win.style.transform = `perspective(1100px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(1.012)`;
+        win.style.transform = `perspective(1100px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(${1 + 0.012 * motionScale()})`;
       } else {
         win.style.transform = '';
       }
 
-      if (state.dragParallax) {
+      if (state.dragParallax && mult) {
         const maxPx = 14 * mult;
         const maxPy = 12 * mult;
         const px = Math.max(-maxPx, Math.min(maxPx, -vx * 0.35 * mult));
@@ -1228,9 +1253,11 @@
     }
 
     function startGesture(control, e) {
-      if (owner || e.button !== 0 || !isVisible()) return false;
-      control.setPointerCapture(e.pointerId);
+      if (owner || e.isPrimary === false || e.button !== 0 || !isVisible()) return false;
+      // A contact may already be cancelled when the target receives the event.
+      try { control.setPointerCapture(e.pointerId); } catch { return false; }
       owner = control;
+      touchOwner = e.pointerType === 'touch';
       pointerId = e.pointerId;
       if (iframeEl) iframeEl.style.pointerEvents = 'none';
       return true;
@@ -1245,9 +1272,13 @@
       if (iframeEl) iframeEl.style.pointerEvents = '';
       if (control === titleBar) resetDragEffects();
       if (control.hasPointerCapture(id)) control.releasePointerCapture(id);
+      onFinish?.();
     }
 
     window.addEventListener('blur', finishGesture);
+    document.addEventListener('pointerdown', e => {
+      if (touchOwner && owner && e.pointerType === 'touch' && e.isPrimary === false) finishGesture();
+    }, true);
     for (const control of [titleBar, ...resizeHandles]) {
       const end = (e) => {
         if (owner === control && e.pointerId === pointerId) finishGesture();
@@ -1388,9 +1419,15 @@
   function updateSettingsLayoutMode() {
     if (!settingsWindow || settingsWindow.hidden) return;
     const twoPane = isSettingsTwoPane();
-    settingsWindow.classList.toggle('is-two-pane', twoPane);
+    const focused = document.activeElement;
+    if (settingsWindow.classList.contains('is-two-pane') !== twoPane) {
+      settingsWindow.classList.toggle('is-two-pane', twoPane);
+      syncSettingsCategory(twoPane);
+    }
     if (twoPane) {
+      delete settingsWindow.dataset.settingsTransition;
       if (settingsBackBtn) settingsBackBtn.hidden = true;
+      if (focused && focused === settingsBackBtn) focusSettingsCategory();
       const wasNav = settingsWindow.dataset.settingsView === 'nav';
       settingsWindow.dataset.settingsView = 'detail';
       if (wasNav) showMonetPalette();
@@ -1398,21 +1435,35 @@
       const view = settingsWindow.dataset.settingsView || 'nav';
       settingsWindow.dataset.settingsView = view;
       if (settingsBackBtn) settingsBackBtn.hidden = view !== 'detail';
+      if (view === 'detail' && focused?.dataset?.settingsNav) settingsBackBtn?.focus({ preventScroll: true });
     }
     requestAnimationFrame(() => window._updateSettingsScrollbar?.());
   }
 
-  function selectSettingsPage(page, openDetail = true) {
-    activeSettingsPage = page;
+  function focusSettingsCategory() {
+    Array.from(settingsNavItems).find(btn => btn.dataset.settingsNav === activeSettingsPage)?.focus();
+  }
+
+  // In a single pane the saved category is a focus target, not a visible page.
+  function syncSettingsCategory(twoPane) {
     settingsNavItems.forEach((btn) => {
-      const active = btn.dataset.settingsNav === page;
+      const active = twoPane && btn.dataset.settingsNav === activeSettingsPage;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-current', active ? 'page' : 'false');
     });
+  }
+
+  function selectSettingsPage(page, openDetail = true) {
+    activeSettingsPage = page;
+    const twoPane = isSettingsTwoPane();
+    syncSettingsCategory(twoPane);
     settingsPages.forEach((sec) => {
       sec.hidden = sec.dataset.settingsPage !== page;
     });
-    if (openDetail && !isSettingsTwoPane()) {
+    if (openDetail && !twoPane) {
+      if (settingsWindow.dataset.settingsView === 'nav' && motionScale()) {
+        settingsWindow.dataset.settingsTransition = 'settingsEnterDetail';
+      }
       settingsWindow.dataset.settingsView = 'detail';
       if (settingsBackBtn) settingsBackBtn.hidden = false;
       settingsBackBtn?.focus({ preventScroll: true });
@@ -1463,7 +1514,8 @@
     if (await AuraI18n.load(state.language) === null) return;
     applyEngine(state.engine, false);
     syncSettingsUI(false, new Set(['language']));
-    if (expGoogleKeepSwitch && state.expGoogleKeep) renderLauncher(true);
+    notes?.localize();
+    if (notes || (expGoogleKeepSwitch && state.expGoogleKeep)) renderLauncher(true);
     AuraInfoShelf.refresh(state, ['language']);
   }
 
@@ -1489,6 +1541,18 @@
       input.value = String(state[key] ?? fallback);
       if (changed) updateSliderTrack(input);
     };
+    if (has('dockMode')) dockModePills.forEach((p) => setSelected(p, p.dataset.dockMode === (state.dockMode || 'pill')));
+    if (has('launcherMode')) launcherModePills.forEach((p) => setSelected(p, p.dataset.launcherMode === (state.launcherMode || 'window')));
+    for (const key of preferenceSwitches) {
+      if (has(key)) $(key + 'Switch').checked = Boolean(state[key]);
+    }
+    if (has('a11yReduceMotion') || has('a11yReduceMotionLevel')) {
+      motionRange.disabled = !state.a11yReduceMotion;
+      const percent = (state.a11yReduceMotionLevel ?? 50) + '%';
+      $('motionValue').textContent = percent;
+      motionRange.setAttribute('aria-valuetext', percent);
+    }
+    range('a11yReduceMotionLevel', motionRange, 50);
     range('logoSize', logoSizeRange, 46);
     range('shortcutIconSize', shortcutIconSizeRange, 26);
     range('pageScale', pageScaleRange, 100);
@@ -1503,9 +1567,9 @@
     range('spectrumOpacity', spectrumOpacityRange, 42);
     range('spectrumRadius', spectrumRadiusRange, 8);
     if (has('musicSpectrum') || has('language')) syncSpectrumSettingsUI();
-    if (has('linkTarget')) linkTargetPills.forEach((p) => p.classList.toggle('is-active', p.dataset.linkTarget === (state.linkTarget || 'self')));
-    if (has('dockPosition')) dockPositionPills.forEach((p) => p.classList.toggle('is-active', p.dataset.dockPosition === (state.dockPosition || 'center')));
-    if (has('timeFormat')) timeFormatPills.forEach((p) => p.classList.toggle('is-active', p.dataset.timeFormat === state.timeFormat));
+    if (has('linkTarget')) linkTargetPills.forEach((p) => setSelected(p, p.dataset.linkTarget === (state.linkTarget || 'self')));
+    if (has('dockPosition')) dockPositionPills.forEach((p) => setSelected(p, p.dataset.dockPosition === (state.dockPosition || 'center')));
+    if (has('timeFormat')) timeFormatPills.forEach((p) => setSelected(p, p.dataset.timeFormat === state.timeFormat));
     if (has('showSeconds')) showSecondsSwitch.checked = Boolean(state.showSeconds);
     if (has('language')) calendarJapaneseEraRow.hidden = !['ja', 'ja-kanji'].includes(state.language);
     if (has('calendarJapaneseEra')) calendarJapaneseEraSwitch.checked = Boolean(state.calendarJapaneseEra);
@@ -1523,7 +1587,7 @@
     if (has('mediaShelfShowNext') && mediaShelfNextSwitch) mediaShelfNextSwitch.checked = Boolean(state.mediaShelfShowNext);
     range('mediaShelfWidth', mediaShelfWidthRange, 230);
     if (has('shelfPushDock')) shelfPushDockSwitch.checked = Boolean(state.shelfPushDock);
-    if (has('cursorTheme')) cursorThemePills.forEach((p) => p.classList.toggle('is-active', p.dataset.cursorTheme === (state.cursorTheme || 'auto')));
+    if (has('cursorTheme')) cursorThemePills.forEach((p) => setSelected(p, p.dataset.cursorTheme === (state.cursorTheme || 'auto')));
     range('cursorSize', cursorSizeRange, 32);
     if (has('cursorPhysics')) cursorPhysicsSwitch.checked = state.cursorPhysics !== false;
     if (has('calShowCnFestivals')) calCnFestivalsSwitch.checked = Boolean(state.calShowCnFestivals);
@@ -1546,7 +1610,33 @@
     if (!changed) syncAllSliders();
   }
 
-  let settingsCloseTimer = null;
+  // Closing removes interaction immediately. Only the current exit may hide
+  // the window: reopening invalidates both completion and cancellation callbacks.
+  const windowExits = new WeakMap();
+
+  function resetWindowExit(win) {
+    windowExits.delete(win);
+    win.classList.remove('is-closing');
+    win.inert = false;
+  }
+
+  function exitWindow(win, onHidden) {
+    win.inert = true;
+    win.classList.add('is-closing');
+    function complete() {
+      if (windowExits.get(win) !== complete) return;
+      windowExits.delete(win);
+      win.hidden = true;
+      win.classList.remove('is-closing');
+      onHidden?.();
+    }
+    windowExits.set(win, complete);
+    const exit = motionScale() && win.getAnimations?.().find(a => a.animationName === 'windowClose');
+    // CSS owns timing. Turning motion off cancels an existing animation;
+    // without an exit (including 100% reduction), finish synchronously.
+    if (exit?.finished) exit.finished.then(complete, complete);
+    else complete();
+  }
 
   function syncSpectrumSettingsUI() {
     const enabled = Boolean(state.musicSpectrum);
@@ -1562,12 +1652,9 @@
       : AuraI18n.t('settingsMusicSpectrumDesc', '采集正在播放的浏览器媒体音频并渲染动态频谱');
   }
 
-  let keepCloseTimer = null;
-
   function openKeepWindow() {
     if (!expGoogleKeepSwitch || !keepWindow) return;
-    clearTimeout(keepCloseTimer);
-    keepWindow.classList.remove('is-closing');
+    resetWindowExit(keepWindow);
     if (googleKeepIframe && !googleKeepIframe.getAttribute('src')) {
       googleKeepIframe.src = 'https://keep.google.com/';
     }
@@ -1579,21 +1666,15 @@
   function closeKeepWindow() {
     if (!keepWindow || keepWindow.hidden || keepWindow.classList.contains('is-closing')) return;
     cancelKeepGesture?.();
-    keepWindow.classList.add('is-closing');
+    exitWindow(keepWindow, () => googleKeepIframe?.removeAttribute('src'));
     setPanelFront(keepWindow, false);
     focusFrontPanel(launcherToggleBtn);
-    clearTimeout(keepCloseTimer);
-    keepCloseTimer = setTimeout(() => {
-      keepWindow.hidden = true;
-      googleKeepIframe?.removeAttribute('src');
-      keepWindow.classList.remove('is-closing');
-    }, 240);
   }
 
   function openSettingsWindow() {
+    suggestions.suspendForPanel();
     if (!settingsVisible()) toggleLauncher(false, { restoreFocus: false });
-    clearTimeout(settingsCloseTimer);
-    settingsWindow.classList.remove('is-closing');
+    resetWindowExit(settingsWindow);
     const wasHidden = settingsWindow.hidden;
     if (wasHidden) syncSettingsUI(true);
     settingsWindow.hidden = false;
@@ -1603,28 +1684,26 @@
     }
     updateSettingsLayoutMode();
     activateSettings();
-    settingsWindow.focus({ preventScroll: true });
+    focusFrontPanel(settingsWindow);
   }
 
-  function closeSettingsWindow() {
+  function closeSettingsWindow(event) {
     if (settingsWindow.hidden || settingsWindow.classList.contains('is-closing')) return;
     transferUI.cancelOpening();
     cancelSettingsGesture?.();
-    settingsWindow.classList.add('is-closing');
+    delete settingsWindow.dataset.settingsTransition;
+    exitWindow(settingsWindow);
     setPanelFront(settingsWindow, false);
-    focusFrontPanel(launcherToggleBtn);
-    clearTimeout(settingsCloseTimer);
-    settingsCloseTimer = setTimeout(() => {
-      settingsWindow.hidden = true;
-      settingsWindow.classList.remove('is-closing');
-    }, 240);
+    restorePanelFocus(event, launcherToggleBtn);
   }
 
   function openContextMenu(x, y, linkId, trigger) {
     const link = state.links.find((l) => l.id === linkId);
     if (!link) return closeContextMenu();
+    if (contextTrigger) closeContextMenu();
     contextTarget = structuredClone(link);
     contextTrigger = trigger;
+    if (trigger?.classList.contains('launcher-tile__more')) trigger.setAttribute('aria-expanded', 'true');
 
     ctxPinIcon.textContent = link.pinned ? 'keep_off' : 'keep';
     ctxPinLabel.textContent = link.pinned
@@ -1636,343 +1715,48 @@
     itemContextMenu.style.top = `${Math.min(y, window.innerHeight - 148)}px`;
   }
 
-  function closeContextMenu() {
+  function closeContextMenu(restore = false) {
+    const trigger = contextTrigger;
     itemContextMenu.hidden = true;
+    if (trigger?.classList.contains('launcher-tile__more')) trigger.setAttribute('aria-expanded', 'false');
     contextTarget = null;
     contextTrigger = null;
+    if (restore && trigger?.isConnected) trigger.focus({ preventScroll: true });
   }
 
-  const LAWNICON_BATCH = 120;
-
-  function showLawniconStatus(text) {
-    const status = document.createElement('div');
-    status.className = 'lawnicon-status';
-    status.textContent = text;
-    lawniconGrid.replaceChildren(status);
-  }
-
-  async function ensureLawniconsLoaded() {
-    if (lawniconsData) return lawniconsData;
-    if (!lawniconsPromise) {
-      lawniconCount.textContent = '';
-      showLawniconStatus(AuraI18n.t('lawniconLoading', '正在加载图标…'));
-
-      const url = typeof chrome !== 'undefined' && chrome.runtime?.getURL
-        ? chrome.runtime.getURL('assets/lawnicons.json')
-        : 'assets/lawnicons.json';
-      lawniconsPromise = fetch(url)
-        .then((r) => {
-          if (!r.ok) throw new Error('Lawnicons unavailable');
-          return r.json();
-        })
-        .then((data) => {
-          if (!Array.isArray(data) || !data.length) throw new Error('Empty Lawnicons library');
-          lawniconsData = data;
-          return lawniconsData;
-        })
-        .catch(() => null)
-        .finally(() => { lawniconsPromise = null; });
-    }
-    return lawniconsPromise;
-  }
-
-  function appendLawniconBatch() {
-    if (lawniconRendered >= lawniconFiltered.length) return;
-    const end = Math.min(lawniconFiltered.length, lawniconRendered + LAWNICON_BATCH);
-    const frag = document.createDocumentFragment();
-    for (let i = lawniconRendered; i < end; i++) {
-      const entry = lawniconFiltered[i];
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `icon-choice${draftLawnicon?.iconValue === entry.n ? ' is-active' : ''}`;
-      btn.title = entry.n.replace(/^_/, '').replace(/_/g, ' ');
-      btn.dataset.lawnicon = entry.n;
-      btn.appendChild(buildLawniconSvg(entry, 'lawnicon-svg'));
-      btn.addEventListener('click', () => {
-        draftLawnicon = {
-          iconValue: entry.n,
-          lawniconDef: entry.v ? { v: entry.v, p: entry.p } : { p: entry.p },
-        };
-        lawniconGrid.querySelectorAll('.icon-choice.is-active').forEach((el) => el.classList.remove('is-active'));
-        btn.classList.add('is-active');
-        updateDialogPreview();
-      });
-      frag.appendChild(btn);
-    }
-    lawniconGrid.appendChild(frag);
-    lawniconRendered = end;
-  }
-
-  function renderLawniconPicker() {
-    if (!lawniconsData) return;
-    const q = (lawniconSearchInput?.value || '').trim().toLowerCase();
-    const qUnder = q.replace(/\s+/g, '_');
-    lawniconFiltered = q
-      ? lawniconsData.filter((item) => item.n.includes(qUnder) || item.n.replace(/_/g, ' ').includes(q))
-      : lawniconsData;
-
-    if (lawniconCount) {
-      lawniconCount.textContent = q
-        ? `${lawniconFiltered.length} / ${lawniconsData.length}`
-        : String(lawniconsData.length);
-    }
-
-    lawniconGrid.replaceChildren();
-    lawniconGrid.scrollTop = 0;
-    lawniconRendered = 0;
-
-    if (lawniconFiltered.length === 0) {
-      showLawniconStatus(AuraI18n.t('lawniconNoResults', '没有匹配的图标'));
-      return;
-    }
-
-    appendLawniconBatch();
-  }
-
-  function renderMaterialPicker() {
-    materialIconGrid.replaceChildren();
-    MATERIAL_ICONS.forEach((name) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `icon-choice${draftMaterialIcon === name ? ' is-active' : ''}`;
-      btn.title = name;
-      const ic = document.createElement('md-icon');
-      ic.textContent = name;
-      btn.appendChild(ic);
-      btn.addEventListener('click', () => {
-        draftMaterialIcon = name;
-        renderMaterialPicker();
-        updateDialogPreview();
-      });
-      materialIconGrid.appendChild(btn);
-    });
-  }
-
-  function cancelIconRead() {
-    const reader = pendingIconReader;
-    // Invalidate first: abort can dispatch its callback synchronously.
-    pendingIconReader = null;
-    linkIconUrlInput.setCustomValidity('');
-    reader?.abort();
-    iconReadError.hidden = true;
-  }
-
-  function currentIconDraft() {
-    const base = { iconType: draftIconType, iconColor: draftIconColor };
-    if (draftIconType === 'lawnicon') return { ...base, ...draftLawnicon };
-    return { ...base, iconValue: draftIconType === 'image' ? imageDraft.read() : draftMaterialIcon };
-  }
-
-  function updateDialogPreview() {
-    const tempLink = {
-      name: linkNameInput.value.trim() || 'A',
-      url: linkUrlInput.value.trim() || 'https://example.com',
-      ...currentIconDraft(),
-    };
-    const needsIcon = tempLink.iconType === 'lawnicon' && !hasLawnicon(tempLink);
-    dialogSaveBtn.disabled = needsIcon || pendingIconReader !== null;
-    lawniconHint.hidden = !needsIcon;
-    AuraLinkIcons.update(dialogIconPreview, previewLink, tempLink, buildLinkIconContent, 'preview-img');
-    previewLink = tempLink;
-  }
-
-  function setIconTypeTab(type) {
-    if (type !== draftIconType) cancelIconRead();
-    draftIconType = type;
-    iconTypeTabs.forEach((t) => t.classList.toggle('is-active', t.dataset.iconType === type));
-    if (iconColorPicker) iconColorPicker.hidden = type !== 'material' && type !== 'lawnicon';
-    panelMaterial.hidden = type !== 'material';
-    if (panelLawnicon) panelLawnicon.hidden = type !== 'lawnicon';
-    panelImage.hidden = type !== 'image';
-    panelFavicon.hidden = type !== 'favicon';
-    if (type === 'lawnicon') {
-      const session = linkDialogSession;
-      ensureLawniconsLoaded().then((data) => {
-        if (session !== linkDialogSession || draftIconType !== 'lawnicon') return;
-        if (data) renderLawniconPicker();
-        else showLawniconStatus(AuraI18n.t('lawniconLoadFailed', '图标库加载失败，请再次点击 Lawnicons 重试。'));
-      });
-    }
-    updateDialogPreview();
-  }
-
-  function openLinkDialog(link = null, trigger = document.activeElement) {
+  function openLinkDialog(link, trigger) {
     transferUI.cancelOpening();
     cancelSettingsGesture?.();
-    cancelIconRead();
-    editingId = link ? link.id : null;
-    editingOriginal = link ? structuredClone(link) : null;
-    linkDialogTitle.textContent = link
-      ? AuraI18n.t('dialogEditTitle', '编辑常用链接')
-      : AuraI18n.t('dialogAddTitle', '添加常用链接');
-    linkNameInput.value = link ? link.name : '';
-    linkUrlInput.value = link ? link.url : '';
-    linkPinnedSwitch.checked = link ? Boolean(link.pinned) : true;
-
-    draftIconType = link ? link.iconType : 'material';
-    draftIconColor = link?.iconColor || 'primary';
-    draftMaterialIcon = link?.iconType === 'material' ? link.iconValue : 'public';
-    draftLawnicon = link?.iconType === 'lawnicon' && hasLawnicon(link)
-      ? { iconValue: link.iconValue, lawniconDef: link.lawniconDef } : null;
-    imageDraft.reset(link?.iconType === 'image' ? link.iconValue : '');
-    previewLink = null;
-    if (lawniconSearchInput) lawniconSearchInput.value = '';
-
-    colorDots.forEach((d) => d.classList.toggle('is-active', d.dataset.color === draftIconColor));
-    setIconTypeTab(draftIconType);
-    renderMaterialPicker();
-
-    AuraModal.open(linkDialogScrim, linkNameInput, trigger, () => focusFrontPanel(launcherToggleBtn));
+    linkEditor.open(link, trigger);
   }
 
-  function closeLinkDialog() {
-    linkDialogSession++;
-    cancelIconRead();
+  function clearLinkFailure() {
     if (failedLinkOperation?.type === 'edit' || failedLinkOperation?.type === 'add') {
       failedLinkOperation = null;
     }
     $('linkSaveNotice')?.remove();
-    editingId = null;
-    editingOriginal = null;
-    imageDraft.reset();
-    previewLink = null;
-    dialogIconPreview.replaceChildren();
-    AuraModal.close(linkDialogScrim);
   }
 
-  function invalidateSuggestions() {
-    clearTimeout(suggestTimer);
-    suggestTimer = null;
-    if (suggestAbort) {
-      suggestAbort.abort();
-      suggestAbort = null;
-    }
-    hideSuggestions();
-  }
-
-  function hideSuggestions() {
-    currentSuggestions = [];
-    activeSuggestIdx = -1;
-    searchSuggestions.hidden = true;
-    searchSuggestions.replaceChildren();
-  }
-
-  function submitSearch(query) {
-    const q = (query || '').trim();
-    if (!q) return;
-    const engine = ENGINES[state.engine] || ENGINES.google;
-    window.location.href = engine.url(q);
-  }
-
-  function renderSuggestions(query, list) {
-    currentSuggestions = list.slice(0, 7);
-    activeSuggestIdx = -1;
-    searchSuggestions.replaceChildren();
-
-    if (currentSuggestions.length === 0) {
-      searchSuggestions.hidden = true;
-      return;
-    }
-
-    const qLower = query.toLowerCase();
-    currentSuggestions.forEach((item, idx) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      row.className = 'search-suggestion-item';
-      row.setAttribute('role', 'option');
-
-      const ripple = document.createElement('md-ripple');
-      const icon = document.createElement('md-icon');
-      icon.textContent = 'search';
-
-      const textSpan = document.createElement('span');
-      textSpan.className = 'search-suggestion-item__text';
-      if (item.toLowerCase().startsWith(qLower)) {
-        const matchSpan = document.createElement('span');
-        matchSpan.className = 'search-suggestion-item__match';
-        matchSpan.textContent = item.slice(0, query.length);
-        const restNode = document.createTextNode(item.slice(query.length));
-        textSpan.append(matchSpan, restNode);
-      } else {
-        textSpan.textContent = item;
-      }
-
-      const fillBtn = document.createElement('span');
-      fillBtn.className = 'search-suggestion-item__fill';
-      const fillIcon = document.createElement('md-icon');
-      fillIcon.textContent = 'north_west';
-      fillBtn.appendChild(fillIcon);
-      fillBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        searchInput.value = item;
-        searchClearBtn.hidden = false;
-        searchInput.focus();
-        scheduleSuggestions(item);
-      });
-
-      row.append(ripple, icon, textSpan, fillBtn);
-      row.addEventListener('click', () => submitSearch(item));
-      searchSuggestions.appendChild(row);
+  function bindSearch() {
+    suggestions = createAuraSearchSuggestions({
+      searchForm, searchInput, searchClearBtn, searchSuggestions,
+      getConfig: () => ({
+        engine: state.engine, language: state.language, launcherOpen,
+        enabled: state.searchSuggestionsEnabled !== false,
+      }),
+      navigate(q) {
+        const engine = ENGINES[state.engine] || ENGINES.google;
+        window.location.href = engine.url(q);
+      },
     });
 
-    searchSuggestions.hidden = false;
-  }
-
-  function updateSuggestionSelection() {
-    const items = searchSuggestions.querySelectorAll('.search-suggestion-item');
-    items.forEach((el, i) => {
-      el.classList.toggle('is-selected', i === activeSuggestIdx);
-    });
-    if (activeSuggestIdx >= 0 && currentSuggestions[activeSuggestIdx]) {
-      searchInput.value = currentSuggestions[activeSuggestIdx];
-      searchClearBtn.hidden = false;
+    function chooseEngine(engine) {
+      applyEngine(engine);
+      searchInput.focus();
+      if (searchInput.value.trim()) suggestions.refresh();
     }
-  }
-
-  async function fetchSuggestions(query) {
-    const q = query.trim();
-    if (!q || state.searchSuggestionsEnabled === false) {
-      hideSuggestions();
-      return;
-    }
-    if (suggestAbort) suggestAbort.abort();
-    const controller = new AbortController();
-    suggestAbort = controller;
-    const requestEngine = state.engine;
-    const isCurrent = () => !controller.signal.aborted &&
-      state.searchSuggestionsEnabled !== false &&
-      requestEngine === state.engine &&
-      q === searchInput.value.trim() &&
-      !launcherOpen;
-
-    const url = createSuggestionUrl(requestEngine, q, state.language);
-
-    try {
-      const res = await fetch(url, { signal: controller.signal });
-      if (!res.ok || res.status === 204) {
-        if (isCurrent()) hideSuggestions();
-        return;
-      }
-      const data = await res.json();
-      const list = Array.isArray(data?.[1]) ? data[1].filter((s) => typeof s === 'string' && s.trim()) : [];
-      if (isCurrent()) renderSuggestions(q, list);
-    } catch {
-      if (isCurrent()) hideSuggestions();
-    } finally {
-      if (suggestAbort === controller) suggestAbort = null;
-    }
-  }
-
-  function scheduleSuggestions(query) {
-    clearTimeout(suggestTimer);
-    if (state.searchSuggestionsEnabled === false || !query.trim()) {
-      invalidateSuggestions();
-      return;
-    }
-    suggestTimer = setTimeout(() => {
-      suggestTimer = null;
-      void fetchSuggestions(query);
-    }, 130);
+    engineBtns.forEach(btn => btn.addEventListener('click', () => chooseEngine(btn.dataset.engine)));
+    logoStage.addEventListener('click', () => chooseEngine(state.engine === 'google' ? 'bing' : 'google'));
   }
 
   function bindSettingsTransfer() {
@@ -2002,7 +1786,7 @@
         }
         return stored;
       },
-      loadIcons: ensureLawniconsLoaded,
+      loadIcons: AuraLinkIcons.loadLawnicons,
       async commit(patch, expectedRevision) {
         if (!await settingsController.flush()) throw new Error('Storage pending');
         // Fence off older downloads and file reads before the worker starts.
@@ -2016,71 +1800,225 @@
     });
   }
 
-  function bindEvents() {
-    bindSettingsTransfer();
-    engineBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        applyEngine(btn.dataset.engine);
-        searchInput.focus();
-        if (searchInput.value.trim()) scheduleSuggestions(searchInput.value);
-      });
-    });
+  // Sakuraba_Haruhi's swipe controls. Follow one primary pointer, lock its
+  // first deliberate axis and commit only on release. Never consume native pan.
+  function bindSurfaceSwipes({ blocked, onLauncherSwipe }) {
+    const grid = $('calGrid'), header = $('launcherHeader'), dock = $('chromeosDock');
+    let drag = null, suppressed = null;
 
-    logoStage.addEventListener('click', () => {
-      applyEngine(state.engine === 'google' ? 'bing' : 'google');
-      searchInput.focus();
-      if (searchInput.value.trim()) scheduleSuggestions(searchInput.value);
-    });
+    function classify(e) {
+      if (grid.contains(e.target)) return 'calendar';
+      if (e.pointerType !== 'touch' || state.gestureTrackpadLauncher === false) return;
+      if (dock.contains(e.target) || e.target === $('taskbarTouchZone')) return 'dock';
+      if (launcherOpen && header.contains(e.target) && !e.target.closest('button,input,textarea,[contenteditable]')) return 'header';
+    }
 
-    searchInput.addEventListener('input', () => {
-      searchClearBtn.hidden = searchInput.value.length === 0;
-      scheduleSuggestions(searchInput.value);
-    });
-    searchInput.addEventListener('focus', () => {
-      if (state.searchSuggestionsEnabled !== false && searchInput.value.trim() && currentSuggestions.length === 0) {
-        scheduleSuggestions(searchInput.value);
+    function track(e) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      const along = drag.calendar ? dx : dy;
+      const across = drag.calendar ? dy : dx;
+      if (!drag.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 10) {
+        drag.axis = Math.abs(along) > Math.abs(across) * 1.4 ? 'along' : 'reject';
       }
-    });
+      return { along, across };
+    }
 
-    searchInput.addEventListener('keydown', (e) => {
-      if (e.isComposing) return;
-      if (e.key === 'Escape' && (!searchSuggestions.hidden || suggestAbort || suggestTimer !== null)) {
-        e.stopPropagation();
-        invalidateSuggestions();
+    function cancel() { drag = null; }
+    window.addEventListener('blur', cancel);
+    document.addEventListener('pointerdown', e => {
+      suppressed = null;
+      if (drag?.id === e.pointerId) cancel(); // Mouse released outside the page.
+      if (drag) {
+        if (e.pointerType === 'touch') drag.axis = 'reject';
         return;
       }
-      if (searchSuggestions.hidden || currentSuggestions.length === 0) return;
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        activeSuggestIdx = (activeSuggestIdx + 1) % currentSuggestions.length;
-        updateSuggestionSelection();
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        activeSuggestIdx = activeSuggestIdx <= 0 ? currentSuggestions.length - 1 : activeSuggestIdx - 1;
-        updateSuggestionSelection();
+      if (e.isPrimary === false || e.button !== 0 || blocked(e)) return;
+      const source = classify(e);
+      if (!source) return;
+      drag = { id: e.pointerId, source, calendar: source === 'calendar',
+        x: e.clientX, y: e.clientY, open: launcherOpen, mode: state.dockMode };
+    }, true);
+    document.addEventListener('pointermove', e => {
+      if (drag && drag.id === e.pointerId) track(e);
+    }, { capture: true, passive: true });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      document.addEventListener(type, e => {
+        if (drag?.id === e.pointerId) cancel();
+      }, true);
+    }
+    document.addEventListener('pointerup', e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const { along, across } = track(e);
+      const swipe = drag;
+      drag = null;
+      if (!swipe.axis) return; // A tap must still activate the original control.
+      suppressed = { id: e.pointerId, time: e.timeStamp };
+      if (swipe.axis !== 'along' || Math.abs(along) <= Math.abs(across) * 1.4 || blocked(e)) return;
+      if (swipe.calendar) {
+        if (Math.abs(along) >= 48) AuraInfoShelf.stepMonth(along < 0 ? 1 : -1);
+        return;
       }
-    });
-
-    searchClearBtn.addEventListener('click', () => {
-      searchInput.value = '';
-      searchClearBtn.hidden = true;
-      invalidateSuggestions();
-      searchInput.focus();
-    });
-
-    searchForm.addEventListener('submit', (e) => {
+      if (state.gestureTrackpadLauncher === false || swipe.open !== launcherOpen ||
+          swipe.mode !== state.dockMode) return;
+      // At the taskbar button's centre there are only 28px left below the finger.
+      const down = swipe.source === 'header' ? 48 : Math.max(14, Math.min(40, (window.innerHeight - swipe.y) * .62));
+      if (along >= down && launcherOpen) onLauncherSwipe(false, e.timeStamp);
+      else if (along <= -40 && !launcherOpen && swipe.source === 'dock') onLauncherSwipe(true, e.timeStamp);
+    }, true);
+    document.addEventListener('click', e => {
+      // Match only the compatibility click from that drag; never eat a new
+      // pointerdown, a keyboard activation or a scripted click on another item.
+      if (!suppressed || !e.detail || e.timeStamp - suppressed.time > 500 ||
+          (e.pointerId != null && e.pointerId !== suppressed.id)) return;
+      suppressed = null;
       e.preventDefault();
-      submitSearch(searchInput.value);
-    });
+      e.stopImmediatePropagation();
+    }, true);
+  }
 
-    document.addEventListener('click', (e) => {
-      if ((!searchSuggestions.hidden || suggestAbort || suggestTimer !== null) && !e.target.closest('.search-hero')) {
-        invalidateSuggestions();
+  // Adapted from Sakuraba_Haruhi's Dock gesture and quick search. Keep the
+  // same positive deltaY -> open mapping; OS scroll direction may invert it.
+  function bindGesturesAndShortcuts() {
+    const dock = $('chromeosDock');
+    const stage = $('mainStage');
+    let composing = false;
+    document.addEventListener('compositionstart', () => { composing = true; }, true);
+    document.addEventListener('compositionend', () => { composing = false; }, true);
+    document.addEventListener('focusout', () => { composing = false; }, true);
+
+    function blocked(event) {
+      return event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+        composing || activeLaunch || stage.inert || !linkDialogScrim.hidden ||
+        !onboardingOverlay.hidden || !itemContextMenu.hidden || !dateFormatMenu.hidden;
+    }
+
+    // The launcher grid and the separate overflow menu own different arrow keys.
+    launcherSheet.addEventListener('keydown', event => {
+      const key = event.key;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key) ||
+          !launcherOpen || launcherSheet.inert || blocked(event) || event.shiftKey ||
+          event.isComposing || event.keyCode === 229) return;
+
+      const fromFilter = event.target === launcherFilterInput;
+      if (fromFilter && key !== 'ArrowDown') return;
+      const tile = fromFilter ? null : event.target.closest('.launcher-tile');
+      if (!fromFilter && !tile) return;
+      const tiles = Array.from(launcherGrid.children).filter(item => !item.hidden);
+      if (!tiles.length) return;
+      const index = tiles.indexOf(tile);
+      if (!fromFilter && index < 0) return;
+
+      event.preventDefault(); // Don't scroll the grid independently at an edge.
+      let next = tiles[0];
+      if (!fromFilter) {
+        // offsetTop ignores the staggered tile transforms. Measure just the
+        // first row, so zoom, filtering and live layout changes need no cache.
+        const top = tiles[0].offsetTop;
+        const secondRow = tiles.findIndex(item => item.offsetTop !== top);
+        const columns = secondRow < 0 ? tiles.length : secondRow;
+        const column = index % columns;
+        if (key === 'ArrowLeft') next = column > 0 && tiles[index - 1];
+        if (key === 'ArrowRight') next = column < columns - 1 && tiles[index + 1];
+        if (key === 'ArrowUp') next = tiles[index - columns] || launcherFilterInput;
+        if (key === 'ArrowDown') {
+          if (index - column + columns >= tiles.length) return;
+          next = tiles[Math.min(index + columns, tiles.length - 1)];
+        }
       }
+      if (!next) return;
+      next.focus({ preventScroll: true });
+      if (next !== launcherFilterInput) next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     });
 
-    launcherToggleBtn.addEventListener('click', () => toggleLauncher(undefined, { keepCalendar: launcherOpen }));
-    launcherScrim.addEventListener('click', () => toggleLauncher(false));
+    function inDock(event) {
+      if (dock.contains(event.target)) {
+        // Even at the scroll boundary, a crowded row owns the entire gesture.
+        return !(state.dockMode === 'taskbar' && dockItems.classList.contains('is-overflowing') &&
+          dockItems.contains(event.target));
+      }
+      // The taskbar background intentionally passes clicks through. Only count
+      // bare background hits, never windows, the media shelf or the calendar.
+      if (state.dockMode !== 'taskbar' ||
+          ![bodyEl, rootEl, stage, launcherScrim, $('taskbarTouchZone')].includes(event.target)) return false;
+      const bounds = dock.getBoundingClientRect();
+      return event.clientY >= bounds.top && event.clientY < bounds.bottom &&
+        event.clientX >= bounds.left && event.clientX < bounds.right;
+    }
+
+    let distance = 0, last = -Infinity, cooldown = -Infinity;
+    function onLauncherSwipe(open, now) {
+      distance = 0;
+      cooldown = now + 420;
+      toggleLauncher(open, { keepCalendar: true });
+    }
+    bindSurfaceSwipes({ blocked, onLauncherSwipe });
+    $('taskbarTouchZone').addEventListener('click', event => {
+      if (launcherOpen) toggleLauncher(false, { keepCalendar: true, event });
+    });
+    document.addEventListener('wheel', event => {
+      const { deltaY: dy, timeStamp: now } = event;
+      if (state.gestureTrackpadLauncher === false || blocked(event) || event.shiftKey ||
+          event.deltaMode !== 0 || Math.abs(dy) <= Math.abs(event.deltaX) || !inDock(event)) {
+        distance = 0;
+        return;
+      }
+      // Wheel events don't identify a trackpad. Require a short run of
+      // same-direction pixel events instead of reacting to one mouse notch.
+      const gap = now - last;
+      last = now;
+      if (now < cooldown) return;
+      if (gap > 240 || distance * dy <= 0) {
+        distance = dy;
+        return;
+      }
+      distance += dy;
+      if (Math.abs(distance) < 36 || (dy > 0) === launcherOpen) return;
+      onLauncherSwipe(dy > 0, now);
+    }, { passive: true });
+
+    document.addEventListener('keydown', event => {
+      if (event.key !== '/' || state.shortcutSlashSearch === false || event.repeat ||
+          event.isComposing || event.keyCode === 229 || blocked(event)) return;
+      // Do not route typing through an editor or behind a floating window.
+      if (panelOrder.some(panel => panel !== launcherSheet)) return;
+      const editing = node => node?.isContentEditable ||
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(node?.tagName) ||
+        node?.getAttribute?.('role') === 'textbox';
+      if (editing(document.activeElement) || event.composedPath().some(editing)) return;
+      event.preventDefault();
+      if (launcherOpen) toggleLauncher(false, { keepCalendar: true });
+      searchInput.focus({ preventScroll: true });
+      searchInput.select();
+    });
+  }
+
+  function bindEvents() {
+    bindSettingsTransfer();
+    linkEditor = createAuraLinkEditor({
+      scrim: linkDialogScrim,
+      commit: commitLink,
+      onClose: clearLinkFailure,
+      restoreFocus: () => focusFrontPanel(launcherToggleBtn),
+    });
+    bindSearch();
+    bindGesturesAndShortcuts();
+    // Chrome owns the address bar. Only fill a focus gap in an already active page.
+    if (!document.hidden && document.hasFocus?.() && document.activeElement === document.body) {
+      searchInput.focus({ preventScroll: true });
+    }
+
+    launcherToggleBtn.addEventListener('click', event => toggleLauncher(undefined, { keepCalendar: true, event }));
+    launcherScrim.addEventListener('click', event => toggleLauncher(false, { event }));
+    // Keep native horizontal gestures and keyboard scrolling. Map mouse wheels
+    // only inside a crowded taskbar and never consume browser zoom gestures.
+    dockItems.addEventListener('wheel', event => {
+      if (state.dockMode !== 'taskbar' || !dockItems.classList.contains('is-overflowing') ||
+          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.deltaX || !event.deltaY) return;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dockItems.clientWidth : 1;
+      const before = dockItems.scrollLeft;
+      dockItems.scrollLeft += event.deltaY * unit;
+      if (dockItems.scrollLeft !== before) event.preventDefault();
+    }, { passive: false });
     launcherSheet.addEventListener('pointerdown', activateLauncher, true);
     launcherSheet.addEventListener('focusin', activateLauncher);
     AuraInfoShelf.bindPopoverLayer({
@@ -2103,12 +2041,34 @@
     settingsBtn.addEventListener('click', openSettingsWindow);
     settingsWindow.addEventListener('pointerdown', activateSettings, true);
     settingsWindow.addEventListener('focusin', activateSettings);
+    if (globalThis.AuraNotes) {
+      notes = AuraNotes.bind({
+        win: notesWindow, attach: attachChromeOSWindowControls, resetWindowExit, exitWindow,
+        setVisible: visible => setPanelFront(notesWindow, visible),
+        closeLauncher: () => toggleLauncher(false, { restoreFocus: false, keepCalendar: true }),
+        restore: event => restorePanelFocus(event, launcherToggleBtn),
+      });
+    }
+    for (const panel of [settingsWindow, launcherSheet, shelfRoot, notesWindow]) {
+      panel.addEventListener('focusin', ({ target }) => {
+        if (panelOrder.at(-1) !== panel) return;
+        if (target === panel) panelFocus.delete(panel);
+        else panelFocus.set(panel, target);
+      });
+    }
     settingsCloseBtn.addEventListener('click', closeSettingsWindow);
+    settingsWindow.addEventListener('animationend', (event) => {
+      if (event.animationName === settingsWindow.dataset.settingsTransition) {
+        delete settingsWindow.dataset.settingsTransition;
+      }
+    });
     if (settingsBackBtn) {
       settingsBackBtn.addEventListener('click', () => {
+        if (isSettingsTwoPane() || settingsWindow.dataset.settingsView !== 'detail') return;
+        if (motionScale()) settingsWindow.dataset.settingsTransition = 'settingsReturnNav';
         settingsWindow.dataset.settingsView = 'nav';
         settingsBackBtn.hidden = true;
-        Array.from(settingsNavItems).find(btn => btn.dataset.settingsNav === activeSettingsPage)?.focus();
+        focusSettingsCategory();
       });
     }
     settingsNavItems.forEach((btn) => {
@@ -2141,12 +2101,18 @@
       });
     });
 
-    customAccentPicker.addEventListener('input', () => {
-      state.customAccent = customAccentPicker.value;
-      state.monetEnabled = false;
-      clearMonetPalette();
-      applyAppearance(false);
-      void persistSettings(['customAccent', 'monetEnabled']);
+    customAccentPicker.addEventListener('click', () => {
+      transferUI.cancelOpening();
+      cancelSettingsGesture?.();
+      accentEditor ??= AuraAccentPicker.create();
+      accentEditor.open(state.customAccent || customAccentPicker.value || '#1a73e8', state.monetEnabled, hex => {
+        if (!state.monetEnabled && state.customAccent === hex) return;
+        state.customAccent = hex;
+        state.monetEnabled = false;
+        clearMonetPalette();
+        applyAppearance(false, new Set(['customAccent', 'monetEnabled']));
+        void persistSettings(['customAccent', 'monetEnabled']);
+      });
     });
 
     monetSwitch.addEventListener('change', async () => {
@@ -2157,6 +2123,8 @@
         void persistSettings(['monetEnabled', 'customAccent']);
         clearMonetPalette();
       } else {
+        // The same seed can produce different roles when switching from manual to Monet.
+        applyAppearance(false, new Set(['monetEnabled']));
         void persistSettings(['monetEnabled', 'customAccent']);
         await runMonetExtraction(true);
       }
@@ -2274,15 +2242,40 @@
       });
     });
 
-    dockPositionPills.forEach((p) => {
-      p.addEventListener('click', () => {
-        state.dockPosition = p.dataset.dockPosition;
-        rootEl.setAttribute('data-dock-position', state.dockPosition);
-        void persistSettings(['dockPosition']);
-        syncSettingsUI(false, new Set(['dockPosition']));
+    for (const [key, pills] of [['dockPosition', dockPositionPills], ['dockMode', dockModePills], ['launcherMode', launcherModePills]]) {
+      pills.forEach(p => p.addEventListener('click', () => {
+        state[key] = p.dataset[key];
+        const changed = new Set([key]);
+        applyAppearance(false, changed);
+        syncSettingsUI(false, changed);
+        void persistSettings([key]);
         AuraInfoShelf.updateDockPush();
+      }));
+    }
+
+    for (const key of preferenceSwitches) {
+      const control = $(key + 'Switch');
+      control.addEventListener('change', () => {
+        state[key] = control.checked;
+        const changed = new Set([key]);
+        if (key === 'showNotesInLauncher') renderLauncher(true);
+        else applyAppearance(false, changed);
+        syncSettingsUI(false, changed);
+        void persistSettings([key]);
       });
+    }
+    motionRange.addEventListener('input', () => {
+      state.a11yReduceMotionLevel = Number(motionRange.value);
+      updateMotion();
+      syncSettingsUI(false, new Set(['a11yReduceMotionLevel']));
+      void persistSettings(['a11yReduceMotionLevel'], true);
     });
+    function onMotionStart(event) {
+      if (motionScale() === 1 || !motionScale()) return;
+      for (const animation of event.target.getAnimations?.() || []) scaleMotion(animation);
+    }
+    document.addEventListener('animationstart', onMotionStart, true);
+    document.addEventListener('transitionrun', onMotionStart, true);
 
     wallpaperTypeTabs.forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -2378,9 +2371,9 @@
     searchSuggestionsSwitch.addEventListener('change', () => {
       state.searchSuggestionsEnabled = searchSuggestionsSwitch.checked;
       if (!state.searchSuggestionsEnabled) {
-        invalidateSuggestions();
-      } else if (searchInput.value.trim()) {
-        scheduleSuggestions(searchInput.value);
+        suggestions.dismiss();
+      } else if (document.activeElement === searchInput && searchInput.value.trim()) {
+        suggestions.refresh();
       }
       void persistSettings(['searchSuggestionsEnabled']);
     });
@@ -2515,12 +2508,27 @@
     langRadios.forEach((row) => {
       row.addEventListener('click', () => {
         state.language = row.dataset.lang;
-        invalidateSuggestions();
+        suggestions.dismiss();
         void persistSettings(['language']);
         void refreshLanguage().catch(reportSettingsError);
       });
     });
 
+    itemContextMenu.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (e.key === 'Tab') {
+        // Resume native Tab traversal from the launcher, not the hidden menu.
+        closeContextMenu(true);
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      const items = [...itemContextMenu.querySelectorAll('[data-action]')];
+      const index = items.indexOf(document.activeElement);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+        : (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      e.preventDefault();
+      items[next]?.focus({ preventScroll: true });
+    });
     itemContextMenu.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-action]');
       if (!btn || !contextTarget) return;
@@ -2534,7 +2542,7 @@
       } else if (action === 'delete') {
         void commitLink({ type: 'delete', id: link.id, expected: structuredClone(link) });
       }
-      closeContextMenu();
+      closeContextMenu(e.detail === 0 && action !== 'edit');
     });
 
     // Capture before shelf controls stop propagation. Keep the original path
@@ -2550,124 +2558,17 @@
     document.addEventListener('click', dismissOutsideMenus, true);
     document.addEventListener('contextmenu', dismissOutsideMenus, true);
 
-    iconTypeTabs.forEach((tab) => {
-      tab.addEventListener('click', () => setIconTypeTab(tab.dataset.iconType));
-    });
-
-    if (lawniconSearchInput) {
-      let lawniconDebounce = null;
-      // This filter lives inside the shortcut form. Keep Enter local to the filter.
-      lawniconSearchInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.isComposing) e.preventDefault();
-      });
-      lawniconSearchInput.addEventListener('input', () => {
-        clearTimeout(lawniconDebounce);
-        lawniconDebounce = setTimeout(() => renderLawniconPicker(), 70);
-      });
-    }
-
-    if (lawniconGrid) {
-      lawniconGrid.addEventListener('scroll', () => {
-        if (lawniconGrid.scrollTop + lawniconGrid.clientHeight >= lawniconGrid.scrollHeight - 80) {
-          appendLawniconBatch();
-        }
-      }, { passive: true });
-    }
-
-    colorDots.forEach((dot) => {
-      dot.addEventListener('click', () => {
-        draftIconColor = dot.dataset.color;
-        colorDots.forEach((d) => d.classList.toggle('is-active', d === dot));
-        updateDialogPreview();
-      });
-    });
-
-    linkNameInput.addEventListener('input', updateDialogPreview);
-    linkUrlInput.addEventListener('input', updateDialogPreview);
-    linkIconUrlInput.addEventListener('paste', (event) => {
-      const value = event.clipboardData?.getData('text/plain').trim();
-      if (!/^data:image\//i.test(value)) return;
-      event.preventDefault();
-      cancelIconRead();
-      imageDraft.reset(value);
-      updateDialogPreview();
-    });
-    linkIconUrlInput.addEventListener('input', () => {
-      cancelIconRead();
-      imageDraft.input();
-      updateDialogPreview();
-    });
-
-    linkIconFileInput.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = ''; // Allow selecting the same file again after a failed read.
-      if (!file || linkDialogScrim.hidden || draftIconType !== 'image') return;
-      cancelIconRead();
-      const session = linkDialogSession;
-      const reader = new FileReader();
-      pendingIconReader = reader;
-      dialogSaveBtn.disabled = true;
-      const finish = (value) => {
-        if (session !== linkDialogSession || reader !== pendingIconReader || draftIconType !== 'image') return;
-        pendingIconReader = null;
-        if (value) imageDraft.reset(value);
-        iconReadError.hidden = Boolean(value);
-        updateDialogPreview();
-      };
-      reader.onload = () => finish(reader.result);
-      reader.onerror = reader.onabort = () => finish(null);
-      try {
-        reader.readAsDataURL(file);
-      } catch {
-        finish(null);
-      }
-    });
-
-    dialogCancelBtn.addEventListener('click', closeLinkDialog);
-    linkDialogScrim.addEventListener('click', (e) => {
-      if (e.target === linkDialogScrim) closeLinkDialog();
-    });
-
-    linkForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (linkSubmitting || pendingIconReader) return;
-      const name = linkNameInput.value.trim();
-      const url = normalizeUrl(linkUrlInput.value);
-      if (!name || !url) return;
-      const icon = currentIconDraft();
-      if (icon.iconType === 'image' && icon.iconValue && !AuraTransfer.validImage(icon.iconValue)) {
-        linkIconUrlInput.setCustomValidity(AuraI18n.t('transferBadIcon'));
-        linkIconUrlInput.reportValidity();
-        return;
-      }
-      if (icon.iconType === 'lawnicon' && !hasLawnicon(icon)) return;
-
-      const payload = {
-        id: editingId || `link-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        name,
-        url,
-        pinned: linkPinnedSwitch.checked,
-        ...icon,
-      };
-      const operation = editingId
-        ? { type: 'edit', id: editingId, expected: structuredClone(editingOriginal), link: payload }
-        : { type: 'add', link: payload };
-      linkSubmitting = true;
-      const saved = await commitLink(operation);
-      linkSubmitting = false;
-      if (saved) closeLinkDialog();
-    });
-
     document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.repeat || e.isComposing || e.defaultPrevented) return;
       // Escape follows the same order as painting, including reactivated panels.
       const front = panelOrder.at(-1);
-      if (!linkDialogScrim.hidden) closeLinkDialog();
-      else if (!itemContextMenu.hidden) closeContextMenu();
+      if (!linkDialogScrim.hidden) linkEditor.close();
+      else if (!itemContextMenu.hidden) closeContextMenu(itemContextMenu.contains(document.activeElement));
       else if (front === shelfRoot) {
         AuraInfoShelf.closePopover();
         focusFrontPanel();
       } else if (front === launcherSheet) toggleLauncher(false, { keepCalendar: true });
+      else if (front === notesWindow) notes.close(e);
       else if (front === keepWindow) {
         closeKeepWindow();
       } else if (front === settingsWindow) {
@@ -2692,7 +2593,9 @@
 
   async function initOnboarding() {
     if (state.onboardingAccepted && !state.expDebugOnboarding) return;
-    const lang = detectBrowserLangForOnboarding();
+    // First launch precedes app localization. A debug replay uses the saved locale.
+    const lang = state.expDebugOnboarding && AuraSettingsSchema.validValue('language', state.language)
+      ? state.language : detectBrowserLangForOnboarding();
     let dict = {};
     try {
       const url = typeof chrome !== 'undefined' && chrome.runtime?.getURL
@@ -2702,11 +2605,12 @@
       if (res.ok) dict = await res.json();
     } catch {}
     const pick = (k, fb) => dict[k] || AuraI18n.t(k, fb);
-    if (onboardingTitle) onboardingTitle.textContent = pick('onboardingTitle', '欢迎使用 Aura Tab');
-    if (onboardingSubtitle) onboardingSubtitle.textContent = pick('onboardingSubtitle', '在开始之前，请确认本扩展程序为提供新标签页功能所需的权限说明：');
+    onboardingOverlay.lang = lang === 'neko' ? 'zh-CN' : lang === 'ja-kanji' ? 'ja' : lang;
+    onboardingBadge.textContent = pick('onboardingA9Badge', '权限说明');
+    if (onboardingSubtitle) onboardingSubtitle.textContent = pick('onboardingSubtitle', '开始使用前，请了解以下权限和联网服务的用途：');
     if (onboardingPermStorage) onboardingPermStorage.textContent = pick('onboardingPermStorage', '本地存储（storage）：保存您的快捷方式、主题配色、壁纸与偏好备份。');
     if (onboardingPermTabs) onboardingPermTabs.textContent = pick('onboardingPermTabs', '标签页管理（tabs）：检测后台正在播放的媒体标签页，支持媒体栏控制与跳转。');
-    if (onboardingPermScripting) onboardingPermScripting.textContent = pick('onboardingPermScripting', '媒体同步脚本（scripting）：仅在媒体控制或歌词同步时读取网页播放状态。');
+    if (onboardingPermScripting) onboardingPermScripting.textContent = pick('onboardingPermScripting', '媒体同步脚本（scripting）：检测媒体标签页的播放状态，支持播放控制和歌词同步。');
     if (onboardingPermExternal) onboardingPermExternal.textContent = pick('onboardingPermExternal', '联网服务：加载字体、网站图标，按设置获取壁纸、搜索建议、歌词及节假日数据。');
     if (onboardingAcceptLabel) onboardingAcceptLabel.textContent = pick('onboardingAccept', '同意并开始使用');
 

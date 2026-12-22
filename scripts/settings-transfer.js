@@ -1,30 +1,11 @@
 /* Portable preferences only. The consent and debug flags belong to this device. */
 globalThis.AuraTransfer = (() => {
   const maxBytes = 12 * 1024 * 1024;
-  const enums = {
-    theme: ['light', 'dark', 'auto'], cursorTheme: ['light', 'dark', 'auto'],
-    engine: ['google', 'bing'], language: ['zh-CN', 'zh-TW', 'ja', 'en', 'ja-kanji', 'neko'],
-    seed: ['pixel-blue', 'sage-green', 'terracotta', 'lavender', 'monochrome', 'violet-iris', 'ochre-amber'],
-    linkTarget: ['self', 'blank'], dockPosition: ['center', 'left'], dateFormat: ['full', 'compact', 'numeric'],
-    timeFormat: ['24h', '12h'],
-  };
-  const ranges = {
-    logoSize: [28, 76, 2], pageScale: [80, 125, 5], glassBlur: [0, 48, 2],
-    glassOpacity: [35, 98, 1], dragEffectIntensity: [0.2, 2.5, 0.1],
-    spectrumOpacity: [10, 95, 1], spectrumRadius: [0, 24, 1],
-    mediaShelfWidth: [150, 420, 10], cursorSize: [20, 56, 2], shortcutIconSize: [18, 40, 1],
-    wallpaperBlur: [0, 24, 1], wallpaperDim: [0, 60, 2],
-  };
-  const addedSwitches = ['mediaShelfShowPrev', 'mediaShelfShowPlay', 'mediaShelfShowNext',
-    'calendarUseGoogleIframe', 'expGoogleKeep'];
+  const { portableFields: fields, optionalFields, addedSwitches, validValue } = AuraSettingsSchema;
   const addedKeys = ['dockPosition', 'shortcutIconSize', ...addedSwitches];
-  const switches = [...addedSwitches, 'monetEnabled', 'drag3dTilt', 'dragParallax', 'musicSpectrum',
-    'searchSuggestionsEnabled', 'mediaShowLyrics', 'mediaShelfShowLyrics', 'shelfPushDock',
-    'cursorPhysics', 'showSeconds', 'calendarJapaneseEra', 'calShowCnFestivals',
-    'calShowCnHolidays', 'calShowSolarTerms', 'calShowJpHolidays'];
-  const fields = [...Object.keys(enums), ...Object.keys(ranges), ...switches, 'customAccent'];
   const legacyFields = fields.filter(key => !addedKeys.includes(key));
   const linkFields = ['id', 'name', 'url', 'pinned', 'iconType', 'iconValue', 'iconColor'];
+  const tintFields = [...linkFields, 'svgTint'];
   const pick = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj[k]]));
   function check(ok, code = 'INVALID_FILE') {
     if (!ok) throw Object.assign(new Error(code), { code });
@@ -53,23 +34,19 @@ globalThis.AuraTransfer = (() => {
   }
   function validate(file, validationCache) {
     shape(file, ['format', 'schemaVersion', 'appVersion', 'settings', 'wallpaper', 'links']);
-    check(file.format === 'aura-tab-settings' && [1, 2].includes(file.schemaVersion) &&
+    check(file.format === 'aura-tab-settings' && [1, 2, 3].includes(file.schemaVersion) &&
       typeof file.appVersion === 'string' && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(file.appVersion));
     const { settings, wallpaper: wp } = file;
     const legacy = file.schemaVersion === 1;
     // A pre-release v1 writer also included dockPosition. No other new keys are valid in v1.
-    shape(settings, legacy ? [...legacyFields, 'dockPosition'] : fields);
-    const prefs = legacy ? { ...pick(DEFAULT_STATE, addedKeys), ...settings } : settings;
-    for (const key of switches) check(typeof prefs[key] === 'boolean');
-    for (const [key, values] of Object.entries(enums)) check(values.includes(prefs[key]));
-    for (const [key, [min, max, step]] of Object.entries(ranges)) {
-      const v = prefs[key];
-      const ticks = (v - min) / step;
-      check(Number.isFinite(v) && v >= min && v <= max && Math.abs(ticks - Math.round(ticks)) < 1e-6);
+    shape(settings, legacy ? [...legacyFields, 'dockPosition'] : [...fields, ...optionalFields]);
+    for (const key of optionalFields) {
+      if (Object.hasOwn(settings, key)) check(validValue(key, settings[key]));
     }
-    check(typeof prefs.customAccent === 'string' && /^(?:#[a-f0-9]{6})?$/i.test(prefs.customAccent));
+    const prefs = legacy ? { ...pick(DEFAULT_STATE, addedKeys), ...settings } : settings;
+    for (const key of fields) check(validValue(key, prefs[key]));
     shape(wp, ['type', 'custom', 'anime']);
-    check(['none', 'bing', 'anime', 'custom'].includes(wp.type));
+    check(validValue('wallpaperType', wp.type));
     if ('custom' in wp) check(validImage(wp.custom, validationCache), 'INVALID_WALLPAPER');
     if (wp.type === 'anime') check(embedded(wp.anime, validationCache), 'ANIME_UNAVAILABLE');
     else check(!('anime' in wp));
@@ -77,7 +54,7 @@ globalThis.AuraTransfer = (() => {
       check(Array.isArray(file.links) && file.links.length <= 2000);
       const ids = new Set();
       for (const link of file.links) {
-        shape(link, linkFields);
+        shape(link, file.schemaVersion === 3 ? tintFields : linkFields);
         check(typeof link.id === 'string' && link.id.trim() && !ids.has(link.id));
         ids.add(link.id);
         check(typeof link.name === 'string' && link.name.trim() && typeof link.pinned === 'boolean');
@@ -85,6 +62,11 @@ globalThis.AuraTransfer = (() => {
         check(['material', 'image', 'lawnicon', 'favicon'].includes(link.iconType));
         check(['primary','secondary','tertiary','blue','green','coral','amber','violet'].includes(link.iconColor));
         check(typeof link.iconValue === 'string');
+        if (Object.hasOwn(link, 'svgTint')) {
+          check(link.svgTint === true && link.iconType === 'image' &&
+            (/^data:image\/svg\+xml;/i.test(link.iconValue) ||
+             (/^https?:\/\//i.test(link.iconValue) && /\.svg$/i.test(new URL(link.iconValue).pathname))));
+        }
         if (link.iconType === 'image' && link.iconValue) {
           if (!validImage(link.iconValue, validationCache)) {
             throw Object.assign(new Error('Invalid icon'), { code: 'INVALID_ICON', linkName: link.name });
@@ -99,12 +81,14 @@ globalThis.AuraTransfer = (() => {
     if (options.custom && state.wallpaperUrl) wallpaper.custom = state.wallpaperUrl;
     if (wallpaper.type === 'anime') wallpaper.anime = state.animeWallpaperUrl;
     // Old readers reject unknown keys, so keep their exact format whenever lossless.
-    const extended = addedKeys.some(key => state[key] !== DEFAULT_STATE[key]) ||
+    const extra = optionalFields.filter(k => state[k] !== undefined && state[k] !== DEFAULT_STATE[k]);
+    const extended = extra.length > 0 || addedKeys.some(key => state[key] !== DEFAULT_STATE[key]) ||
       ['ja-kanji', 'neko'].includes(state.language) || ['violet-iris', 'ochre-amber'].includes(state.seed) ||
       state.mediaShelfWidth > 360;
-    const file = { format: 'aura-tab-settings', schemaVersion: extended ? 2 : 1, appVersion,
-      settings: pick(state, extended ? fields : legacyFields), wallpaper };
-    if (options.links) file.links = state.links.map(link => pick(link, linkFields));
+    const tinted = options.links && state.links.some(link => link.svgTint === true);
+    const file = { format: 'aura-tab-settings', schemaVersion: tinted ? 3 : extended ? 2 : 1, appVersion,
+      settings: pick(state, extended || tinted ? [...fields, ...extra] : legacyFields), wallpaper };
+    if (options.links) file.links = state.links.map(link => pick(link, link.svgTint === true ? tintFields : linkFields));
     return validate(file, validationCache);
   }
   function create(state, options, appVersion) {
@@ -127,15 +111,19 @@ globalThis.AuraTransfer = (() => {
   // The dialog already owns one isolated snapshot. Discard this cache when it changes.
   function exportSession(state, appVersion) {
     const images = new Map(), previews = new Map();
-    let header, custom, anime, links;
+    const headers = new Map();
+    let custom, anime, links;
     return options => {
       const key = (options.custom ? 1 : 0) + (options.links ? 2 : 0);
       if (previews.has(key)) return previews.get(key);
       const file = build(state, options, appVersion, images);
       const wp = file.wallpaper;
       // Keep create() property order. Leave wallpaper and the root object open.
-      header ??= part(JSON.stringify({ ...file, links: undefined, wallpaper: { type: wp.type } }).slice(0, -2));
-      const parts = [header];
+      // Including tinted links changes both the version and the settings fields.
+      if (!headers.has(file.schemaVersion)) {
+        headers.set(file.schemaVersion, part(JSON.stringify({ ...file, links: undefined, wallpaper: { type: wp.type } }).slice(0, -2)));
+      }
+      const parts = [headers.get(file.schemaVersion)];
       if (wp.custom) parts.push(custom ??= part(',"custom":' + JSON.stringify(wp.custom)));
       if (wp.anime) parts.push(anime ??= part(',"anime":' + JSON.stringify(wp.anime)));
       parts.push(part('}'));
@@ -153,7 +141,7 @@ globalThis.AuraTransfer = (() => {
   }
   async function restore(file, options, loadIcons) {
     const { settings, wallpaper, links } = validate(file);
-    const patch = { ...pick(DEFAULT_STATE, addedKeys), ...settings, wallpaperType: wallpaper.type };
+    const patch = { ...pick(DEFAULT_STATE, [...addedKeys, ...optionalFields]), ...settings, wallpaperType: wallpaper.type };
     if (options.custom && wallpaper.custom) patch.wallpaperUrl = wallpaper.custom;
     else if (wallpaper.type === 'custom') patch.wallpaperType = 'none';
     if (wallpaper.type === 'anime') patch.animeWallpaperUrl = wallpaper.anime;
@@ -174,5 +162,6 @@ globalThis.AuraTransfer = (() => {
     return patch;
   }
   return { create, exportSession, parse, restore, maxBytes,
+    hasExtendedSettings: file => optionalFields.some(k => Object.hasOwn(file.settings, k)),
     validImage: value => validImage(value), embedded: value => embedded(value) };
 })();

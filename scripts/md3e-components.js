@@ -34,6 +34,8 @@ class MdRipple extends HTMLElement {
 
     this._surface = parent;
     this._onPointerDown = (e) => {
+      if (e.button !== 0 || !e.isPrimary || parent.matches(':disabled, [aria-disabled="true"]') ||
+          document.documentElement.dataset.motion === 'off') return;
       const rect = parent.getBoundingClientRect();
       const size = Math.max(rect.width, rect.height) * 2.1;
       const x = e.clientX - rect.left - size / 2;
@@ -47,17 +49,12 @@ class MdRipple extends HTMLElement {
       wave.style.height = `${size}px`;
       wave.style.borderRadius = '50%';
       wave.style.background = 'currentColor';
-      wave.style.opacity = '0.16';
-      wave.style.transform = 'scale(0)';
-      wave.style.transition = 'transform 460ms cubic-bezier(0.2, 0, 0, 1), opacity 460ms ease';
+      wave.className = 'md3e-ripple-wave';
       this.appendChild(wave);
-
-      requestAnimationFrame(() => {
-        wave.style.transform = 'scale(1)';
-        wave.style.opacity = '0';
-      });
-
-      setTimeout(() => wave.remove(), 480);
+      const animation = wave.getAnimations()[0];
+      const remove = () => wave.remove();
+      if (animation) animation.finished.then(remove, remove);
+      else remove();
     };
     parent.addEventListener('pointerdown', this._onPointerDown);
   }
@@ -84,13 +81,19 @@ class MdSwitch extends HTMLElement {
     this.tabIndex = 0;
     this.render();
     this.addEventListener('click', this.toggle);
-    this.addEventListener('keydown', (e) => {
-      if (e.key === ' ' || e.key === 'Enter') {
-        e.preventDefault();
-        this.toggle();
-      }
-    });
+    this.addEventListener('keydown', this.onKeyDown);
   }
+
+  disconnectedCallback() {
+    this.removeEventListener('click', this.toggle);
+    this.removeEventListener('keydown', this.onKeyDown);
+  }
+
+  onKeyDown = (e) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || (e.key !== ' ' && e.key !== 'Enter')) return;
+    e.preventDefault();
+    if (!e.repeat) this.toggle();
+  };
 
   attributeChangedCallback() {
     this.updateState();
@@ -118,7 +121,12 @@ class MdSwitch extends HTMLElement {
           display: inline-flex;
           align-items: center;
           cursor: pointer;
-          outline: none;
+          border-radius: var(--md-sys-shape-corner-full, 9999px);
+          flex: none;
+        }
+        :host(:focus-visible) {
+          outline: 2px solid var(--aura-control-focus, currentColor);
+          outline-offset: 2px;
         }
         .track {
           position: relative;
@@ -128,11 +136,11 @@ class MdSwitch extends HTMLElement {
           background: var(--md-sys-color-surface-container-highest, #e0e4ec);
           border: 2px solid var(--md-sys-color-outline, #74777f);
           box-sizing: border-box;
-          transition: background-color 240ms ease, border-color 240ms ease;
+          transition: background-color calc(240ms * var(--motion-scale, 1)) ease, border-color calc(240ms * var(--motion-scale, 1)) ease;
         }
         :host([checked]) .track {
           background: var(--md-sys-color-primary, #1a73e8);
-          border-color: var(--md-sys-color-primary, #1a73e8);
+          border-color: var(--aura-accent-outline, var(--md-sys-color-primary, #1a73e8));
         }
         .thumb {
           position: absolute;
@@ -143,8 +151,16 @@ class MdSwitch extends HTMLElement {
           border-radius: 50%;
           background: var(--md-sys-color-outline, #74777f);
           transform: translateY(-50%);
-          transition: transform 340ms var(--md-sys-motion-spring-spatial-fast, cubic-bezier(0.2, 0, 0, 1)),
-                      width 240ms ease, height 240ms ease, background-color 200ms ease;
+          box-shadow: 0 0 0 0 transparent;
+          transition: box-shadow calc(var(--md-sys-motion-duration-feedback, 160ms) * var(--motion-scale, 1)) ease,
+                      transform calc(340ms * var(--motion-scale, 1)) var(--md-sys-motion-spring-spatial-fast, cubic-bezier(0.2, 0, 0, 1)),
+                      width calc(240ms * var(--motion-scale, 1)) ease, height calc(240ms * var(--motion-scale, 1)) ease, background-color calc(200ms * var(--motion-scale, 1)) ease;
+        }
+        :host(:hover) .thumb {
+          box-shadow: 0 0 0 6px color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
+        }
+        :host(:active) .thumb {
+          box-shadow: 0 0 0 8px color-mix(in srgb, var(--md-sys-color-on-surface) 16%, transparent);
         }
         :host([checked]) .thumb {
           width: 24px;
@@ -206,7 +222,7 @@ class MdLinearProgress extends HTMLElement {
           bottom: 0;
           left: 0;
           border-radius: 9999px;
-          background: var(--md-sys-color-primary, #1a73e8);
+          background: var(--aura-accent-control, var(--md-sys-color-primary, #1a73e8));
           transform-origin: left center;
         }
         .bar--1, .bar--2 {
@@ -223,6 +239,12 @@ class MdLinearProgress extends HTMLElement {
           display: block;
           animation: md3e-indet-2 2s cubic-bezier(0.165, 0.84, 0.44, 1) 1.15s infinite;
         }
+        :host([indeterminate]) .bar--1, :host([indeterminate]) .bar--2 {
+          animation-duration: calc(2s / max(.05, var(--motion-scale, 1)));
+        }
+        :host-context([data-motion="off"]) .bar--1,
+        :host-context([data-motion="off"]) .bar--2 { animation: none; }
+
         @keyframes md3e-indet-1 {
           0%   { left: -35%; right: 100%; }
           60%  { left: 100%; right: -90%; }

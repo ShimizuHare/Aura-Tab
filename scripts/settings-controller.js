@@ -101,6 +101,13 @@ const AuraSettings = (() => {
       },
       update(patch, { debounce = false } = {}) {
         if (stopped) return Promise.resolve(false);
+        // Invalid input is not a transient save failure. Keep it out of the retry queue.
+        try { AuraSettingsSchema.validatePatch(patch); }
+        catch (error) {
+          render();
+          onError(error);
+          return Promise.resolve(false);
+        }
         pending = { ...pending, ...structuredClone(patch) };
         Object.assign(state, structuredClone(patch));
         if (!debounce) return flush();

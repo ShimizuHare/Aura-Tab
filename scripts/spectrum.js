@@ -15,6 +15,7 @@ const AuraSpectrum = (() => {
   let statusCallback = null;
   let spectrumOpacity = 0.42;
   let spectrumRadius = 8;
+  let motionScale = 1;
   let paletteDirty = true;
   let gradient = null;
   let gradientWidth = 0;
@@ -108,7 +109,7 @@ const AuraSpectrum = (() => {
       const base = Math.pow(raw, 1.4);
       const trebleBoost = 1 + Math.pow(t0, 1.25) * 3.0;
       const level = Math.min(1, base * trebleBoost);
-      const barH = Math.max(4, level * maxBarH);
+      const barH = Math.max(4, level * maxBarH * motionScale);
       const x = i * step + (step - barW) * 0.5;
       const y = h - barH;
       const radius = Math.min(barW * 0.5, barH * 0.5, spectrumRadius);
@@ -224,7 +225,8 @@ const AuraSpectrum = (() => {
     });
   }
 
-  function setOptions({ opacity, radius } = {}) {
+  function setOptions({ opacity, radius, motion } = {}) {
+    if (typeof motion === 'number') motionScale = Math.min(1, Math.max(0, motion));
     if (typeof opacity === 'number') spectrumOpacity = Math.max(0.05, Math.min(1, opacity / 100));
     if (typeof radius === 'number') spectrumRadius = Math.max(0, radius);
   }

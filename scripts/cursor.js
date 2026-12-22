@@ -86,11 +86,11 @@ const AuraCursor = (() => {
       return 'move';
     }
 
-    if (target.closest('input[type="text"], input[type="search"], textarea, [contenteditable="true"]')) {
+    if (target.closest('input[type="text"], input[type="search"], input[type="number"], textarea, [contenteditable="true"]')) {
       return 'beam';
     }
 
-    if (target.closest('a, button, [role="button"], [role="tab"], [role="option"], md-switch, input[type="range"], input[type="color"], select, label[for]')) {
+    if (target.closest('a, button, [role="button"], [role="tab"], [role="option"], md-switch, input[type="range"], #accentWheel, select, label[for]')) {
       return 'link';
     }
 
@@ -111,7 +111,8 @@ const AuraCursor = (() => {
     rafId = null;
     if (!cursorEl || !visible) return;
 
-    const physicsOn = stateRef?.cursorPhysics !== false;
+    const motion = stateRef?.a11yReduceMotion ? 1 - (stateRef.a11yReduceMotionLevel ?? 50) / 100 : 1;
+    const physicsOn = motion > 0 && stateRef?.cursorPhysics !== false;
     if (physicsOn && currentType === 'pointer') {
       // Damped spring toward targetAngle, while targetAngle decays toward 0
       const stiffness = 0.18;
@@ -133,7 +134,7 @@ const AuraCursor = (() => {
     }
 
     const scale = pressed ? 0.88 : 1;
-    cursorEl.style.transform = `translate3d(${posX}px, ${posY}px, 0) rotate(${angle.toFixed(2)}deg) scale(${scale})`;
+    cursorEl.style.transform = `translate3d(${posX}px, ${posY}px, 0) rotate(${(angle * motion).toFixed(2)}deg) scale(${scale})`;
     if (angle !== 0 || angularVel !== 0 || targetAngle !== 0) wake();
   }
 

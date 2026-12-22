@@ -17,11 +17,26 @@ const AuraMonetPreferences = (() => {
     return { colors, key: await key };
   }
 
+  // Older RGB buckets may have disappeared. Only accept a close match in
+  // OKLab (less than half the candidate separation). Never migrate on read.
+  function match(colors, choice) {
+    if (typeof choice !== 'string' || !/^#[0-9a-f]{6}$/i.test(choice)) return;
+    const exact = colors.find(hex => hex.toLowerCase() === choice.toLowerCase());
+    if (exact) return exact;
+    const old = AuraColorSpace.hexToLab(choice);
+    let closest, limit = 0.025;
+    for (const hex of colors) {
+      const next = AuraColorSpace.hexToLab(hex);
+      const distance = Math.hypot(next.l - old.l, next.a - old.a, next.b - old.b);
+      if (distance <= limit) { closest = hex; limit = distance; }
+    }
+    return closest;
+  }
+
   function preferred({ colors, key }) {
     if (key) {
       try {
-        const choice = localStorage.getItem(key);
-        if (colors.includes(choice)) return choice;
+        return match(colors, localStorage.getItem(key)) ?? colors[0];
       } catch { /* Optional storage may be blocked. */ }
     }
     return colors[0];
