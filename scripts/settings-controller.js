@@ -99,6 +99,21 @@ const AuraSettings = (() => {
         receive(await storage.load());
         return state;
       },
+      // Font drafts live in the editor, not the generic retry queue. Only
+      // publish an acknowledged value; a later slider flush must not retry it.
+      async saveFont(patch, expected) {
+        if (stopped) return 'failed';
+        try {
+          receive(await storage.update(patch, committed._auraImportRevision || 0, undefined, expected));
+          return 'saved';
+        } catch (error) {
+          if (error.code !== 'FONT_CONFLICT') return 'failed';
+          // The writer can see another tab's commit before its broadcast arrives.
+          try { receive(await storage.load()); }
+          catch { return 'failed'; }
+          return 'conflict';
+        }
+      },
       update(patch, { debounce = false } = {}) {
         if (stopped) return Promise.resolve(false);
         // Invalid input is not a transient save failure. Keep it out of the retry queue.

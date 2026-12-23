@@ -6,8 +6,14 @@
 
 :root {
   /* Font Families */
-  --md-sys-typescale-brand: 'Google Sans', 'Noto Sans', 'Noto Sans SC', 'Noto Sans TC', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
-  --md-sys-typescale-plain: 'Google Sans', 'Noto Sans', 'Noto Sans SC', 'Noto Sans TC', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+  --aura-default-font-family: 'Google Sans', 'Noto Sans', 'Noto Sans SC', 'Noto Sans TC', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+  --aura-font-family: var(--aura-default-font-family);
+  --aura-weight-body: 400;
+  --aura-weight-medium: 500;
+  --aura-weight-semibold: 600;
+  --aura-weight-bold: 700;
+  --md-sys-typescale-brand: var(--aura-font-family);
+  --md-sys-typescale-plain: var(--aura-font-family);
 
   /* Shape Scale (MD3E Expressive Corners) */
   --md-sys-shape-corner-small: 12px;

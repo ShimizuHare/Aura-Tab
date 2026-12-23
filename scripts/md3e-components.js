@@ -5,11 +5,30 @@
  */
 
 class MdIcon extends HTMLElement {
+  // Ligatures are sequences of ordinary letters: CSS fallback alone cannot
+  // distinguish a missing icon name from a sequence of supported letters.
+  static coreNames = new Set([
+    'accessibility_new', 'add', 'apps', 'arrow_back', 'arrow_selector_tool', 'auto_awesome',
+    'backup', 'bookmark', 'calculate', 'calendar_month', 'chat', 'check',
+    'chevron_left', 'chevron_right', 'close', 'cloud', 'code', 'delete',
+    'description', 'download', 'edit', 'edit_note', 'expand_more', 'explore',
+    'favorite', 'folder', 'forum', 'forward_10', 'gesture', 'graphic_eq',
+    'headphones', 'image', 'keep', 'keep_off', 'lightbulb', 'link_off',
+    'live_tv', 'mail', 'map', 'more_vert', 'movie', 'music_note',
+    'newspaper', 'north_west', 'open_in_new', 'palette', 'pause', 'photo_library',
+    'play_arrow', 'play_circle', 'podcasts', 'public', 'push_pin', 'refresh',
+    'replay_10', 'restart_alt', 'rocket_launch', 'school', 'science', 'search',
+    'settings', 'shopping_bag', 'shuffle', 'skip_next', 'skip_previous', 'smart_toy',
+    'sports_esports', 'star', 'sticky_note_2', 'terminal', 'today', 'translate',
+    'upload', 'upload_file', 'volume_off', 'volume_up', 'wallpaper', 'work',
+  ]);
+
   connectedCallback() {
     this.classList.add('material-symbols-rounded');
     this.setAttribute('aria-hidden', 'true');
     if (!this.style.fontFamily) {
-      this.style.fontFamily = "'Material Symbols Rounded'";
+      this.style.fontFamily = MdIcon.coreNames.has(this.textContent.trim())
+        ? "'Aura Symbols Core'" : "'Material Symbols Rounded'";
       this.style.fontWeight = 'normal';
       this.style.fontStyle = 'normal';
       this.style.lineHeight = '1';

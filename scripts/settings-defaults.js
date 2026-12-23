@@ -26,6 +26,7 @@ const DEFAULT_STATE = {
   a11yHighContrast: false, a11yBoldText: false,
   wallpaperType: 'none', wallpaperUrl: '',
   wallpaperWebp: true,
+  customFontEnabled: false, customFontFamily: '', customFontWeight: 400,
   bingWallpaperUrl: '', bingWallpaperTitle: '', bingWallpaperDate: '', animeWallpaperUrl: '',
   wallpaperBlur: 0, wallpaperDim: 16, timeFormat: '24h', showSeconds: false,
   calendarJapaneseEra: false, dateFormat: 'compact', calShowCnFestivals: true,

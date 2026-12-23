@@ -1,0 +1,13 @@
+Material Symbols Rounded — Google
+File: assets/MaterialSymbolsRounded.woff2
+Source: https://fonts.gstatic.com/s/materialsymbolsrounded/v392/sykg-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190Fjzag.woff2
+Upstream: https://github.com/google/material-design-icons
+License: Apache License 2.0 (MaterialSymbolsRounded-Apache-2.0.txt)
+Original WOFF2, Google Fonts v392, unmodified, not subset.
+Axes: opsz 20..48, wght 100..700, FILL 0..1, GRAD -50..200.
+SHA-256: a9fbdc557e7a960fe942941513394ca3087a7ab78197bd9d459e2230415170f6
+
+Core: assets/MaterialSymbolsRounded-core.woff2
+Google Fonts v392 icon_names subset (78 names), same four axes and license.
+SHA-256: f1959f2973193308953598b14aa649ef9d57adea6feaac838ecd68b858ea4f94
+Source CSS: https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=accessibility_new,add,apps,arrow_back,arrow_selector_tool,auto_awesome,backup,bookmark,calculate,calendar_month,chat,check,chevron_left,chevron_right,close,cloud,code,delete,description,download,edit,edit_note,expand_more,explore,favorite,folder,forum,forward_10,gesture,graphic_eq,headphones,image,keep,keep_off,lightbulb,link_off,live_tv,mail,map,more_vert,movie,music_note,newspaper,north_west,open_in_new,palette,pause,photo_library,play_arrow,play_circle,podcasts,public,push_pin,refresh,replay_10,restart_alt,rocket_launch,school,science,search,settings,shopping_bag,shuffle,skip_next,skip_previous,smart_toy,sports_esports,star,sticky_note_2,terminal,today,translate,upload,upload_file,volume_off,volume_up,wallpaper,work&display=block

@@ -229,7 +229,7 @@ const AuraInfoShelf = (() => {
     const right = document.createElement('span');
     right.textContent = parts.join(' | ');
     right.style.color = 'var(--aura-accent-ink, var(--md-sys-color-primary))';
-    right.style.fontWeight = '600';
+    right.style.fontWeight = 'var(--aura-weight-semibold)';
     detailEl.append(left, right);
   }
 
@@ -268,6 +268,19 @@ const AuraInfoShelf = (() => {
       grid.classList.add('anim-prev');
     }
     renderCalendarDays(grid);
+
+    // Reveal the selected week on open, navigation and Today. Keep this
+    // outside async holiday repaints and never scroll the sliding X axis.
+    const viewport = grid.parentElement;
+    if (viewport && viewport.scrollHeight > viewport.clientHeight) {
+      const cell = grid.querySelector('.is-selected');
+      if (cell) {
+        const top = cell.offsetTop;
+        const bottom = top + cell.offsetHeight;
+        if (top < viewport.scrollTop) viewport.scrollTop = top;
+        else if (bottom > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = bottom - viewport.clientHeight;
+      }
+    }
 
     const token = ++holidayLoadToken;
     if (stateRef?.calShowCnHolidays || stateRef?.calShowSolarTerms || stateRef?.calShowJpHolidays) {

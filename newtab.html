@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>新标签页</title>
+  <link rel="preload" href="assets/MaterialSymbolsRounded-core.woff2" as="font" type="font/woff2" crossorigin />
   <script src="scripts/shared/color-space.js"></script>
   <script src="scripts/shared/tone-scale.js"></script>
   <script src="scripts/appearance/color-scheme.js"></script>
@@ -13,20 +14,6 @@
   <script src="scripts/storage/wallpaper-resources.js"></script>
   <script src="scripts/storage.js" data-startup></script>
 
-  <!-- Keep external font requests dormant until the local welcome screen is accepted. -->
-  <template id="webFonts">
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Google+Sans:opsz,wght@17..18,400;17..18,500;17..18,600;17..18,700&family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&display=swap"
-    rel="stylesheet"
-  />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap"
-    rel="stylesheet"
-  />
-
-  </template>
   <link rel="stylesheet" href="styles/md3e-tokens.css" />
   <link rel="stylesheet" href="styles/main.css" />
   <link rel="stylesheet" href="styles/accent-picker.css" />
@@ -939,6 +926,48 @@
             <h3 class="settings-card__title" data-i18n="settingsSectionExperimental">实验性功能</h3>
 
             <div class="settings-row">
+              <div>
+                <div class="settings-row__label" data-i18n="fontCustom" id="customFontEnabledSwitchLabel">自定义字体</div>
+                <div class="settings-row__desc" data-i18n="fontLocal" id="customFontDesc">仅在本机生效，不随设置备份迁移。</div>
+              </div>
+              <md-switch id="customFontEnabledSwitch" aria-labelledby="customFontEnabledSwitchLabel" aria-describedby="customFontDesc" aria-controls="customFontEditor"></md-switch>
+            </div>
+            <div id="customFontToggleError" class="settings-row__desc" data-i18n="fontToggleError" role="alert" hidden>开关设置未保存，请重试。</div>
+            <div class="font-editor" id="customFontEditor" hidden>
+              <div id="customFontPaused" class="settings-row__desc" data-i18n="fontPaused" role="alert" hidden>自定义字体已关闭。重新开启后可保存，或按 Esc 放弃当前草稿。</div>
+              <label class="md3e-field" for="customFontFamilyInput">
+                <span class="md3e-field__label" data-i18n="fontFamilyLabel">字体家族</span>
+                <input id="customFontFamilyInput" class="md3e-field__input" type="text" maxlength="512" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="system-ui" aria-describedby="customFontHint customFontError customFontConflict customFontFailed customFontPaused" />
+              </label>
+              <div id="customFontHint" class="settings-row__desc" data-i18n="fontHint">用逗号分隔字体名，越靠左越优先。留空或缺字时使用系统字体。按 Enter 或移出焦点保存，Esc 撤销。</div>
+              <div id="customFontError" class="settings-row__desc" data-i18n="fontInvalid" role="alert" hidden>请检查字体名、引号和逗号。最多可输入 16 个字体名，不支持网址或 CSS 表达式。</div>
+              <div id="customFontConflict" class="settings-row__desc" data-i18n="fontConflict" role="alert" hidden>其他标签页已更新此项。按 Enter 使用本页草稿，Esc 采用最新值。</div>
+              <div id="customFontFailed" class="settings-row__desc" data-i18n="fontFailed" role="alert" hidden>未能保存，草稿已保留。按 Enter 重试，Esc 放弃。</div>
+              <div class="font-weight-control">
+                <label class="md3e-field__label" for="customFontWeightInput" id="customFontWeightLabel" data-i18n="fontWeightLabel">基础字重</label>
+                <input class="md3e-field__input" id="customFontWeightInput" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="customFontWeightHint customFontWeightError customFontWeightConflict customFontWeightFailed customFontPaused" />
+                <input class="md3e-slider" id="customFontWeightRange" type="range" min="100" max="900" step="1" value="400" aria-labelledby="customFontWeightLabel" aria-describedby="customFontWeightHint" />
+              </div>
+              <div id="customFontWeightHint" class="settings-row__desc" data-i18n="fontWeightHint">滑块每档 100，也可输入 100–900 的整数。留空恢复 400。预览数字为请求字重，实际效果取决于字体支持。</div>
+              <div id="customFontWeightBoldHint" class="settings-row__desc" data-i18n="fontWeightBold" hidden>已开启粗体文本，请求字重不低于 700。</div>
+              <div id="customFontWeightError" class="settings-row__desc" data-i18n="fontWeightInvalid" role="alert" hidden>请输入 100–900 的整数，或留空恢复默认值。</div>
+              <div id="customFontWeightConflict" class="settings-row__desc" data-i18n="fontConflict" role="alert" hidden>其他标签页已更新此项。按 Enter 使用本页草稿，Esc 采用最新值。</div>
+              <div id="customFontWeightFailed" class="settings-row__desc" data-i18n="fontFailed" role="alert" hidden>未能保存，草稿已保留。按 Enter 重试，Esc 放弃。</div>
+              <div class="font-preview">
+                <div class="font-preview__heading">
+                  <span class="md3e-field__label" data-i18n="fontPreview">字体预览</span>
+                  <span class="settings-row__desc" id="customFontSaved" data-i18n="fontSaved" role="status" hidden>配置已保存</span>
+                </div>
+                <div id="customFontSample" class="font-preview__sample">
+                  <div>Aura Tab · 0123456789</div>
+                  <div lang="zh-CN">探索属于你的新标签页</div>
+                  <div lang="ja">新しいタブへようこそ</div>
+                  <div class="font-preview__weights"><span id="fontWeightBody">400</span><span id="fontWeightMedium">500</span><span id="fontWeightBold">700</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-row">
               <span class="settings-row__label" data-i18n="expDebugOnboarding" id="expDebugOnboardingSwitchLabel">每次开启新标签页显示权限确认页（调试）</span>
               <md-switch id="expDebugOnboardingSwitch" aria-labelledby="expDebugOnboardingSwitchLabel"></md-switch>
             </div>
@@ -1472,6 +1501,7 @@
   <script src="scripts/wallpaper/wallpaper-loader.js"></script>
   <script src="scripts/wallpaper/wallpaper-upload.js"></script>
   <script src="scripts/launcher/notes.js"></script>
+  <script src="scripts/appearance/font-family.js"></script>
   <script src="scripts/app.js"></script>
 </body>
 </html>

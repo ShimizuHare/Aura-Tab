@@ -16,6 +16,7 @@
   let contextTarget = null;
   let contextTrigger = null;
   let linkEditor;
+  let fontEditor;
   let settingsReady = false;
   let failedLinkOperation = null;
   const settingsController = AuraSettings.create({
@@ -285,6 +286,8 @@
     if (has('engine')) applyEngine(state.engine, false);
     if (has('theme', 'seed', 'customAccent', 'monetEnabled', 'logoSize', 'shortcutIconSize', 'pageScale', 'glassBlur', 'glassOpacity', 'mediaShelfWidth', 'cursorTheme', 'cursorSize', 'cursorPhysics',
       'dockPosition', 'dockMode', 'launcherMode', 'gestureTrackpadLauncher', 'a11yHighContrast', 'a11yBoldText', 'a11yReduceMotion', 'a11yReduceMotionLevel')) applyAppearance(false, changed);
+    if (has('customFontEnabled', 'customFontFamily', 'customFontWeight')) fontEditor.sync();
+    else if (has('a11yBoldText')) fontEditor.syncWeight();
     if (has('links', 'linkTarget')) renderDock();
     if (has('links', 'linkTarget', 'expGoogleKeep', 'showNotesInLauncher')) renderLauncher(true);
     if (has('expGoogleKeep') && !state.expGoogleKeep) closeKeepWindow();
@@ -1216,6 +1219,13 @@
     let lastY = 0;
     let settleTimer = null;
 
+    // CSS fits the requested settings frame to the current workspace, even
+    // after browser zoom or a Dock change. Other windows own their geometry.
+    function setFrameValue(key, value) {
+      if (win === settingsWindow) win.style.setProperty('--settings-' + key, value + 'px');
+      else win.style[key] = value + 'px';
+    }
+
     function applyDragEffects(vx, vy) {
       const mult = (state.dragEffectIntensity ?? 1.0) * motionScale();
 
@@ -1306,8 +1316,8 @@
       if (owner !== titleBar || e.pointerId !== pointerId) return;
       const maxL = window.innerWidth - win.offsetWidth - 8;
       const maxT = window.innerHeight - win.offsetHeight - 8;
-      win.style.left = `${Math.max(8, Math.min(maxL, origLeft + (e.clientX - startX)))}px`;
-      win.style.top = `${Math.max(8, Math.min(maxT, origTop + (e.clientY - startY)))}px`;
+      setFrameValue('left', Math.max(8, Math.min(maxL, origLeft + (e.clientX - startX))));
+      setFrameValue('top', Math.max(8, Math.min(maxT, origTop + (e.clientY - startY))));
 
       const vx = e.clientX - lastX;
       const vy = e.clientY - lastY;
@@ -1322,6 +1332,7 @@
     });
 
     let resizeDir = '';
+    let resizeBottom;
 
     function updateScrollbar() {
       if (!scrollbar || !scrollThumb) return;
@@ -1366,6 +1377,11 @@
         origTop = rect.top;
         origW = rect.width;
         origH = rect.height;
+        // Read the CSS limit once, not on each pointermove. Resizing the
+        // south edge must not push the title bar upwards into free space.
+        resizeBottom = win === settingsWindow && resizeDir.includes('s')
+          ? parseFloat(window.getComputedStyle(win).maxHeight) + 8
+          : window.innerHeight - 8;
       });
 
       handle.addEventListener('pointermove', (e) => {
@@ -1383,7 +1399,7 @@
           nextW = Math.max(minW, Math.min(maxW, origW + dx));
         }
         if (resizeDir.includes('s')) {
-          const maxH = window.innerHeight - origTop - 8;
+          const maxH = resizeBottom - origTop;
           nextH = Math.max(minH, Math.min(maxH, origH + dy));
         }
         if (resizeDir.includes('w')) {
@@ -1397,10 +1413,10 @@
           nextH = origH + (origTop - nextT);
         }
 
-        win.style.left = `${nextL}px`;
-        win.style.top = `${nextT}px`;
-        win.style.width = `${nextW}px`;
-        win.style.height = `${nextH}px`;
+        setFrameValue('left', nextL);
+        setFrameValue('top', nextT);
+        setFrameValue('width', nextW);
+        setFrameValue('height', nextH);
         updateScrollbar();
       });
     });
@@ -1454,6 +1470,7 @@
   }
 
   function selectSettingsPage(page, openDetail = true) {
+    if (page !== 'experimental' && activeSettingsPage === 'experimental') fontEditor?.discard();
     activeSettingsPage = page;
     const twoPane = isSettingsTwoPane();
     syncSettingsCategory(twoPane);
@@ -1689,6 +1706,7 @@
 
   function closeSettingsWindow(event) {
     if (settingsWindow.hidden || settingsWindow.classList.contains('is-closing')) return;
+    fontEditor?.discard();
     transferUI.cancelOpening();
     cancelSettingsGesture?.();
     delete settingsWindow.dataset.settingsTransition;
@@ -1993,6 +2011,7 @@
   }
 
   function bindEvents() {
+    fontEditor = AuraFontFamily.bind({ $, state, saveFont: settingsController.saveFont, updateSliderTrack });
     bindSettingsTransfer();
     linkEditor = createAuraLinkEditor({
       scrim: linkDialogScrim,
@@ -2065,6 +2084,7 @@
     if (settingsBackBtn) {
       settingsBackBtn.addEventListener('click', () => {
         if (isSettingsTwoPane() || settingsWindow.dataset.settingsView !== 'detail') return;
+        fontEditor.discard();
         if (motionScale()) settingsWindow.dataset.settingsTransition = 'settingsReturnNav';
         settingsWindow.dataset.settingsView = 'nav';
         settingsBackBtn.hidden = true;
@@ -2258,6 +2278,7 @@
       control.addEventListener('change', () => {
         state[key] = control.checked;
         const changed = new Set([key]);
+        if (key === 'a11yBoldText') fontEditor.syncWeight();
         if (key === 'showNotesInLauncher') renderLauncher(true);
         else applyAppearance(false, changed);
         syncSettingsUI(false, changed);
@@ -2629,15 +2650,15 @@
   }
 
   function loadWebFonts() {
-    const fonts = $('webFonts');
-    document.head.append(fonts.content);
-    fonts.remove();
+    // Only text families use the network, after onboarding.
+    AuraFontFamily.startWebFonts(state);
   }
 
   async function init() {
     try {
       const started = globalThis.performance?.now();
       state = await settingsController.load();
+      if (state.customFontEnabled || state.a11yBoldText) AuraFontFamily.apply(state);
       if (!globalThis.AuraStorage?.early) measurePage('settings-read', started);
       applyAppearance(false);
     } finally {

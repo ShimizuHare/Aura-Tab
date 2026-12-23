@@ -155,9 +155,11 @@
       publish(snapshot);
       return clone(latestSnapshot || snapshot);
     },
-    update(patch, expectedImportRevision = latestSnapshot?._auraImportRevision || 0, acknowledge) {
+    update(patch, expectedImportRevision = latestSnapshot?._auraImportRevision || 0, acknowledge, expectedFont) {
       try { AuraSettingsSchema.validatePatch(patch); } catch (error) { return Promise.reject(error); }
-      return serializedClient('update', { patch: clone(patch), expectedImportRevision }, acknowledge);
+      const payload = { patch: clone(patch), expectedImportRevision };
+      if (expectedFont !== undefined) payload.expectedFont = clone(expectedFont);
+      return serializedClient('update', payload, acknowledge);
     },
     importSettings(patch, expectedRevision) {
       try { validateImport(patch, expectedRevision); } catch (error) { return Promise.reject(error); }
